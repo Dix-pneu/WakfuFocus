@@ -23,8 +23,16 @@ Quand c'est le tour d'un de tes personnages, sa fenêtre passe automatiquement a
 - Ne compte pas les dégâts entre tes propres personnages.
 - Gère correctement le multicompte : sans ça, chaque ligne serait comptée deux fois, puisque les deux clients écrivent dans le même fichier.
 
+**Kamas, butin et combats**
+- Kamas gagnés et kamas par heure, objets ramassés (les plus fréquents en premier). Chaque section s'active à part.
+- Résumé de fin de combat : un petit encadré avec les dégâts de l'équipe, le meilleur perso, l'XP, les kamas et le butin du combat.
+- Historique des 50 derniers combats, avec tes records.
+- Option « cacher hors combat » (garde les kamas et le butin), transparence réglable, et mode « clics traversants » pour ne pas déplacer le compteur par erreur.
+
 **Autres**
-- Lancement automatique avec Windows (option).
+- Équipes enregistrées : noms, touches et rangement sous un nom, à recharger en un clic (menu de l'icône → Équipes).
+- Alerte sonore quand un message privé ou une proposition d'échange arrive.
+- Avertit quand une nouvelle version est publiée sur GitHub (une vérification par jour, désactivable).- Lancement automatique avec Windows (option).
 - Toutes les options s'activent ou se désactivent dans « Plus d'options ».
 
 ## Installation
