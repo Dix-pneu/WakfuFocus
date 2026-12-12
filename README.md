@@ -32,7 +32,8 @@ Quand c'est le tour d'un de tes personnages, sa fenêtre passe automatiquement a
 **Autres**
 - Équipes enregistrées : noms, touches et rangement sous un nom, à recharger en un clic (menu de l'icône → Équipes).
 - Alerte sonore quand un message privé ou une proposition d'échange arrive.
-- Avertit quand une nouvelle version est publiée sur GitHub (une vérification par jour, désactivable).- Lancement automatique avec Windows (option).
+- Avertit quand une nouvelle version est publiée sur GitHub (une vérification par jour, désactivable).
+- Lancement automatique avec Windows (option).
 - Toutes les options s'activent ou se désactivent dans « Plus d'options ».
 
 ## Installation
