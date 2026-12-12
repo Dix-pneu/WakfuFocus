@@ -2,6 +2,7 @@
 // Ne joue jamais a ta place : il change seulement de fenetre au premier plan.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -197,7 +198,9 @@ public class Settings
     public int ArrangeMode = 0; public bool ArrangeAuto = false;
     public bool MeterOn = false; public int MeterX = -1, MeterY = -1;
     public bool MHeal = true, MArmor = true, MTaken = false, MFoes = true, MXp = true, MSession = false, MKeep = true, MSummon = true, MKamas = true, MDmg = true, MLoot = true;
-    public bool MSummary = true, MAlert = true, MHideOut = false, MClick = false, MUpdate = true; public int MOpacity = 90; public string UpdLast = "";
+    public bool MSummary = true, MAlert = true, MHideOut = false, MClick = false, MUpdate = true; public int MOpacity = 90, MSumSecs = 15, MNotif = 0; public bool SeenIntro = false;
+    public bool MRare = true, MLootCommon = true, MLootUses = true; public int MRareMin = 4;
+    public string UpdLast = "";
     public List<string> Teams = new List<string>();
     public int DetectMode = -1; // 0 = titre, 1 = image, 2 = les deux
     public int Threshold = 12;
@@ -228,6 +231,11 @@ public class Settings
                 else if (k == "msummon") s.MSummon = v == "1"; else if (k == "mkeep") s.MKeep = v == "1"; else if (k == "mxp") s.MXp = v == "1"; else if (k == "mkamas") s.MKamas = v == "1"; else if (k == "mdmg") s.MDmg = v == "1"; else if (k == "mloot") s.MLoot = v == "1";
                 else if (k == "msummary") s.MSummary = v == "1"; else if (k == "malert") s.MAlert = v == "1"; else if (k == "mhideout") s.MHideOut = v == "1"; else if (k == "mclick") s.MClick = v == "1"; else if (k == "mupdate") s.MUpdate = v == "1";
                 else if (k == "mopacity") { int op; if (int.TryParse(v, out op) && op >= 20 && op <= 100) s.MOpacity = op; }
+                else if (k == "msumsecs") { int ss; if (int.TryParse(v, out ss) && ss >= 0 && ss <= 600) s.MSumSecs = ss; }
+                else if (k == "mnotif") { int nn; if (int.TryParse(v, out nn) && nn >= 0 && nn <= 2) s.MNotif = nn; }
+                else if (k == "seenintro") s.SeenIntro = v == "1";
+                else if (k == "mrare") s.MRare = v == "1"; else if (k == "mlootcommon") s.MLootCommon = v == "1"; else if (k == "mlootuses") s.MLootUses = v == "1";
+                else if (k == "mraremin") { int rm; if (int.TryParse(v, out rm) && rm >= 2 && rm <= 7) s.MRareMin = rm; }
                 else if (k == "updlast") s.UpdLast = v; else if (k == "team") s.Teams.Add(v); else if (k == "msession") s.MSession = v == "1"; else if (k == "mheal") s.MHeal = v == "1"; else if (k == "marmor") s.MArmor = v == "1"; else if (k == "mtaken") s.MTaken = v == "1"; else if (k == "mfoes") s.MFoes = v == "1";
                 else if (k == "meter") s.MeterOn = v == "1";
                 else if (k == "meterx") int.TryParse(v, out s.MeterX);
@@ -288,7 +296,9 @@ public class Settings
             lines.Add("threshold=" + Threshold);
             lines.Add("detectmode=" + DetectMode);
             lines.Add("meter=" + (MeterOn ? "1" : "0")); lines.Add("mheal=" + (MHeal ? "1" : "0")); lines.Add("marmor=" + (MArmor ? "1" : "0")); lines.Add("mtaken=" + (MTaken ? "1" : "0")); lines.Add("mfoes=" + (MFoes ? "1" : "0")); lines.Add("mxp=" + (MXp ? "1" : "0")); lines.Add("mkamas=" + (MKamas ? "1" : "0")); lines.Add("mdmg=" + (MDmg ? "1" : "0")); lines.Add("mloot=" + (MLoot ? "1" : "0"));
-            lines.Add("msummary=" + (MSummary ? "1" : "0")); lines.Add("malert=" + (MAlert ? "1" : "0")); lines.Add("mhideout=" + (MHideOut ? "1" : "0")); lines.Add("mclick=" + (MClick ? "1" : "0")); lines.Add("mupdate=" + (MUpdate ? "1" : "0")); lines.Add("mopacity=" + MOpacity); lines.Add("updlast=" + UpdLast);
+            lines.Add("msummary=" + (MSummary ? "1" : "0")); lines.Add("malert=" + (MAlert ? "1" : "0")); lines.Add("mhideout=" + (MHideOut ? "1" : "0")); lines.Add("mclick=" + (MClick ? "1" : "0")); lines.Add("mupdate=" + (MUpdate ? "1" : "0")); lines.Add("mopacity=" + MOpacity); lines.Add("msumsecs=" + MSumSecs); lines.Add("mnotif=" + MNotif); lines.Add("seenintro=" + (SeenIntro ? "1" : "0"));
+            lines.Add("mrare=" + (MRare ? "1" : "0")); lines.Add("mlootcommon=" + (MLootCommon ? "1" : "0")); lines.Add("mlootuses=" + (MLootUses ? "1" : "0")); lines.Add("mraremin=" + MRareMin);
+            lines.Add("updlast=" + UpdLast);
             foreach (string t in Teams) lines.Add("team=" + t); lines.Add("mkeep=" + (MKeep ? "1" : "0")); lines.Add("msummon=" + (MSummon ? "1" : "0")); lines.Add("msession=" + (MSession ? "1" : "0")); lines.Add("meterx=" + MeterX); lines.Add("metery=" + MeterY);
             lines.Add("charkeys=" + (CharKeys ? "1" : "0")); lines.Add("arrangemode=" + ArrangeMode); lines.Add("arrangeauto=" + (ArrangeAuto ? "1" : "0"));
             for (int ci = 0; ci < 6; ci++) lines.Add("char" + (ci + 1) + "=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(CharName[ci] ?? "")) + "|" + (CharKey[ci] == null ? "" : CharKey[ci].Serialize()));
@@ -393,6 +403,23 @@ public static class Theme
         l.Left += 21; l.Width -= 21;
     }
 
+    public static void DarkTitle(Form f) { try { int on = 1; DwmSetWindowAttribute(f.Handle, 20, ref on, 4); } catch { } }
+    // Redessine le fond et les cartes (quand la mise en page change).
+    public static void Cards(Form f, Rectangle[] cards)
+    {
+        Bitmap bgi = Nebula(f.ClientSize);
+        if (cards != null) using (Graphics g = Graphics.FromImage(bgi))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            foreach (Rectangle r in cards) using (GraphicsPath p = NiceButton.Round(r, 18f))
+            {
+                using (Brush b = new SolidBrush(Color.FromArgb(150, 10, 12, 30))) g.FillPath(b, p);
+                using (Pen pn = new Pen(Color.FromArgb(55, 255, 255, 255))) g.DrawPath(pn, p);
+            }
+        }
+        Image old = f.BackgroundImage; f.BackgroundImage = bgi; if (old != null) old.Dispose();
+        f.Invalidate(true);
+    }
     public static void Apply(Form f) { Apply(f, null); }
     public static void Apply(Form f, Rectangle[] cards)
     {
@@ -553,6 +580,115 @@ public class MeterRow
     }
 }
 
+// Donnees officielles du jeu (https://wakfu.cdn.ankama.com/gamedata), sous licence Ankama :
+// telechargees sur le PC de chaque joueur (jamais redistribuees), puis resumees dans un petit index.
+public static class GameData
+{
+    public class Info { public int Rarity, Level; public bool Equip; public string Uses = ""; }
+    static Dictionary<string, Info> map = new Dictionary<string, Info>(StringComparer.OrdinalIgnoreCase);
+    static readonly object L = new object();
+    public static volatile string Status = "pas encore téléchargées";
+    public static string Version = "";
+    public static int Count { get { lock (L) return map.Count; } }
+    public const string Copyright = "WAKFU MMORPG : © 2012-2026 Ankama Studio. Tous droits réservés.";
+    public static readonly string[] RarityName = { "Commun", "Commun", "Rare", "Mythique", "Légendaire", "Relique", "Épique", "Souvenir" };
+    static string Dir { get { return Path.Combine(Settings.Dir, "gamedata"); } }
+    public static Color RarityColor(int r)
+    {
+        switch (r)
+        {
+            case 2: return Color.FromArgb(110, 220, 110);
+            case 3: return Color.FromArgb(255, 160, 70);
+            case 4: return Color.FromArgb(255, 220, 80);
+            case 5: return Color.FromArgb(190, 120, 255);
+            case 6: return Color.FromArgb(255, 100, 200);
+            case 7: return Color.FromArgb(110, 200, 255);
+            default: return Color.FromArgb(225, 228, 240);
+        }
+    }
+    public static Info Get(string name) { if (name == null) return null; lock (L) { Info i; return map.TryGetValue(name.Trim(), out i) ? i : null; } }
+
+    public static void LoadLocal()
+    {
+        try
+        {
+            if (!Directory.Exists(Dir)) return;
+            string[] f = Directory.GetFiles(Dir, "index-*.txt"); if (f.Length == 0) return;
+            Array.Sort(f); string p = f[f.Length - 1];
+            Dictionary<string, Info> m = new Dictionary<string, Info>(StringComparer.OrdinalIgnoreCase);
+            foreach (string line in File.ReadAllLines(p, Encoding.UTF8))
+            {
+                string[] q = line.Split('\t'); if (q.Length < 5) continue;
+                Info i = new Info(); int.TryParse(q[1], out i.Rarity); int.TryParse(q[2], out i.Level); i.Equip = q[3] == "1"; i.Uses = q[4];
+                m[q[0]] = i;
+            }
+            lock (L) map = m;
+            Version = Path.GetFileNameWithoutExtension(p).Substring(6);
+            Status = "version " + Version + " · " + m.Count.ToString("#,0", new System.Globalization.NumberFormatInfo { NumberGroupSeparator = " " }) + " objets";
+        }
+        catch { }
+    }
+
+    static object Json(System.Net.WebClient wc, string url)
+    {
+        System.Web.Script.Serialization.JavaScriptSerializer js = new System.Web.Script.Serialization.JavaScriptSerializer(); js.MaxJsonLength = int.MaxValue;
+        return js.DeserializeObject(wc.DownloadString(url));
+    }
+    static Dictionary<string, object> D(object o, string k) { Dictionary<string, object> d = o as Dictionary<string, object>; object v; return d != null && d.TryGetValue(k, out v) ? v as Dictionary<string, object> : null; }
+    static int I(object o, string k) { Dictionary<string, object> d = o as Dictionary<string, object>; object v; if (d == null || !d.TryGetValue(k, out v) || v == null) return 0; try { return Convert.ToInt32(v); } catch { return 0; } }
+    static string Fr(object o) { Dictionary<string, object> t = D(o, "title"); object v; return t != null && t.TryGetValue("fr", out v) && v != null ? v.ToString().Trim() : null; }
+
+    // Telecharge la version courante si l'index local n'est pas a jour.
+    public static void Update(bool force)
+    {
+        try
+        {
+            System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072;
+            using (System.Net.WebClient wc = new System.Net.WebClient())
+            {
+                wc.Encoding = Encoding.UTF8; wc.Headers.Add("User-Agent", "WakfuFocus");
+                const string B = "https://wakfu.cdn.ankama.com/gamedata/";
+                object cfg = Json(wc, B + "config.json"); string ver = null;
+                Dictionary<string, object> cd = cfg as Dictionary<string, object>; if (cd != null && cd.ContainsKey("version")) ver = cd["version"].ToString();
+                if (string.IsNullOrEmpty(ver)) return;
+                string idx = Path.Combine(Dir, "index-" + ver + ".txt");
+                if (!force && File.Exists(idx)) { if (Version != ver) LoadLocal(); return; }
+                Status = "téléchargement de la version " + ver + "…";
+                Dictionary<int, string> cat = new Dictionary<int, string>();
+                foreach (object o in (object[])Json(wc, B + ver + "/recipeCategories.json")) { string n = Fr(o); if (n != null) cat[I(D(o, "definition"), "id")] = n; }
+                Dictionary<int, int> recCat = new Dictionary<int, int>();
+                foreach (object o in (object[])Json(wc, B + ver + "/recipes.json")) recCat[I(o, "id")] = I(o, "categoryId");
+                Dictionary<int, Dictionary<string, int>> uses = new Dictionary<int, Dictionary<string, int>>();
+                foreach (object o in (object[])Json(wc, B + ver + "/recipeIngredients.json"))
+                {
+                    int it = I(o, "itemId"), c; string cn;
+                    if (!recCat.TryGetValue(I(o, "recipeId"), out c) || !cat.TryGetValue(c, out cn)) continue;
+                    Dictionary<string, int> u; if (!uses.TryGetValue(it, out u)) uses[it] = u = new Dictionary<string, int>();
+                    int k; u.TryGetValue(cn, out k); u[cn] = k + 1;
+                }
+                Dictionary<string, Info> m = new Dictionary<string, Info>(StringComparer.OrdinalIgnoreCase);
+                Action<int, string, int, int, bool> Add = (id, name, rar, lvl, eq) =>
+                {
+                    if (string.IsNullOrEmpty(name)) return;
+                    Info i = new Info(); i.Rarity = rar; i.Level = lvl; i.Equip = eq;
+                    Dictionary<string, int> u; if (uses.TryGetValue(id, out u)) { List<KeyValuePair<string, int>> l = new List<KeyValuePair<string, int>>(u); l.Sort((a, b) => b.Value.CompareTo(a.Value)); List<string> s = new List<string>(); foreach (KeyValuePair<string, int> kv in l) s.Add(kv.Key + " ×" + kv.Value); i.Uses = string.Join(", ", s.ToArray()); }
+                    Info old; if (m.TryGetValue(name, out old)) { if (old.Rarity >= rar && old.Uses.Length >= i.Uses.Length) return; if (old.Uses.Length > i.Uses.Length) i.Uses = old.Uses; }
+                    m[name] = i;
+                };
+                foreach (object o in (object[])Json(wc, B + ver + "/jobsItems.json")) { Dictionary<string, object> d = D(o, "definition"); Add(I(d, "id"), Fr(o), I(d, "rarity"), I(d, "level"), false); }
+                foreach (object o in (object[])Json(wc, B + ver + "/items.json")) { Dictionary<string, object> it = D(D(o, "definition"), "item"); Add(I(it, "id"), Fr(o), I(D(it, "baseParameters"), "rarity"), I(it, "level"), true); }
+                Directory.CreateDirectory(Dir);
+                List<string> lines = new List<string>();
+                foreach (KeyValuePair<string, Info> kv in m) lines.Add(kv.Key.Replace("\t", " ") + "\t" + kv.Value.Rarity + "\t" + kv.Value.Level + "\t" + (kv.Value.Equip ? 1 : 0) + "\t" + kv.Value.Uses);
+                foreach (string f in Directory.GetFiles(Dir, "index-*.txt")) try { File.Delete(f); } catch { }
+                File.WriteAllLines(idx, lines.ToArray(), Encoding.UTF8);
+                LoadLocal();
+            }
+        }
+        catch (Exception ex) { if (Count == 0) Status = "indisponibles (" + ex.Message + ")"; }
+    }
+}
+
 public class FightRecord
 {
     public DateTime When; public int Secs; public long TeamDmg, Xp, Kamas, Items; public string Best = ""; public long BestDmg;
@@ -692,7 +828,7 @@ public class Meter
     Dictionary<string, MeterRow> session = new Dictionary<string, MeterRow>();
     Dictionary<string, XpRow> xp = new Dictionary<string, XpRow>();
     Dictionary<string, long> loot = new Dictionary<string, long>();
-    long kamas;
+    long kamas; double kOff;
     // Combat en cours / termine : pour le resume et l'historique
     long fsKamas, fsXp; Dictionary<string, long> fsLoot = new Dictionary<string, long>(); DateTime fsTime = DateTime.UtcNow, pendingEnd = DateTime.MinValue; List<MeterRow> endRows;
     public DateTime LastEnd = DateTime.MinValue;
@@ -713,6 +849,25 @@ public class Meter
 
     // Avec deux clients ouverts, chaque ligne est ecrite deux fois : on apparie chaque ligne
     // avec sa copie (moins de 2 s d'ecart) et on ne compte la paire qu'une fois.
+    long lastEndT = -1, curStartT = -1, lastStartT = -1; FightRecord ready, lastRec; DateTime lastGain = DateTime.MinValue;
+    public volatile bool LastRecChanged;
+    public static StringBuilder Trace;
+    static string TS(long t) { return t < 0 ? "-" : TimeSpan.FromMilliseconds(t).ToString(@"hh\:mm\:ss\.fff"); }
+    static readonly System.Text.RegularExpressions.Regex TimeRx = new System.Text.RegularExpressions.Regex(@"^(\d\d):(\d\d):(\d\d),(\d{3})");
+    static long T(string line) { System.Text.RegularExpressions.Match m = TimeRx.Match(line); if (!m.Success) return -1; return ((long.Parse(m.Groups[1].Value) * 60 + long.Parse(m.Groups[2].Value)) * 60 + long.Parse(m.Groups[3].Value)) * 1000 + long.Parse(m.Groups[4].Value); }
+    // Une ligne ecrite en retard par l'autre client, mais qui date du dernier combat deja resume ?
+    bool LateForLast(long t) { return lastRec != null && pendingEnd == DateTime.MinValue && t >= 0 && lastStartT >= 0 && t >= lastStartT && t <= lastEndT + 1500; }
+    long CountXp(string msg)
+    {
+        System.Text.RegularExpressions.Match x = XpRx.Match(msg);
+        if (!x.Success) return 0;
+        string n = x.Groups[1].Value.Trim(); XpRow r;
+        if (!xp.TryGetValue(n, out r)) { r = new XpRow(); r.Name = n; xp[n] = r; }
+        r.Gained += FightStats.Num(x.Groups[2].Value);
+        if (x.Groups[3].Success) r.Remaining = FightStats.Num(x.Groups[3].Value);
+        lastGain = Clock();
+        return FightStats.Num(x.Groups[2].Value);
+    }
     public void FeedLine(string line)
     {
         System.Text.RegularExpressions.Match m = LineRx.Match(line);
@@ -721,14 +876,25 @@ public class Meter
         string msg = m.Groups[5].Value.TrimEnd();
         lock (Lock)
         {
+            // Avec deux clients, l'un ecrit parfois ses lignes en retard, apres la fin du combat :
+            // ces lignes appartiennent au combat termine (deja compte par l'autre client) -> on les ignore.
+            // Seule l'XP est propre a chaque client : on la garde.
+            if (lastEndT >= 0 && t <= lastEndT + 1500 && t >= lastEndT - 600000 && (!raw.Active || t < curStartT))
+            {
+                long g = CountXp(msg);
+                if (g > 0 && LateForLast(t)) { lastRec.Xp += g; SaveHistory(); LastRecChanged = true; }
+                return;
+            }
             bool was = raw.Active;
             raw.Feed(msg);
             if (raw.Active && !was)
             {
-                total = 0; matched = 0;
+                if (Trace != null) Trace.AppendLine("START " + TS(t) + " pending=" + (pendingEnd != DateTime.MinValue) + " lastEnd=" + TS(lastEndT) + " msg=" + msg);
+                if (pendingEnd != DateTime.MinValue) { ready = Build(); pendingEnd = DateTime.MinValue; }
+                total = 0; matched = 0; curStartT = t;
                 fsKamas = kamas; fsLoot = new Dictionary<string, long>(loot); fsTime = Clock(); fsXp = 0; foreach (XpRow q in xp.Values) fsXp += q.Gained;
             }
-            pend.RemoveAll(p => t - p.Key > 2000 || t < p.Key);
+            pend.RemoveAll(p => Math.Abs(t - p.Key) > 4000);
             total++;
             int i = pend.FindIndex(p => p.Value == msg);
             if (i >= 0) { pend.RemoveAt(i); matched++; }
@@ -736,14 +902,7 @@ public class Meter
             {
                 pend.Add(new KeyValuePair<long, string>(t, msg));
                 dedup.Feed(msg);
-                System.Text.RegularExpressions.Match x = XpRx.Match(msg);
-                if (x.Success)
-                {
-                    string n = x.Groups[1].Value.Trim(); XpRow r;
-                    if (!xp.TryGetValue(n, out r)) { r = new XpRow(); r.Name = n; xp[n] = r; }
-                    r.Gained += FightStats.Num(x.Groups[2].Value);
-                    if (x.Groups[3].Success) r.Remaining = FightStats.Num(x.Groups[3].Value);
-                }
+                CountXp(msg);
             }
             // Fin du combat : on l'ajoute au total de la session.
             if (was && !raw.Active)
@@ -751,7 +910,7 @@ public class Meter
                 { MeterRow s; if (session.TryGetValue(r.Name, out s)) s.Merge(r); else session[r.Name] = r.Copy(); }
             if (was && !raw.Active)
             {
-                Save(); LastEnd = Clock(); pendingEnd = Clock();
+                Save(); LastEnd = Clock(); pendingEnd = Clock(); lastEndT = t; lastStartT = curStartT; if (Trace != null) Trace.AppendLine("END " + TS(t) + " start=" + TS(curStartT));
                 endRows = new List<MeterRow>(); foreach (MeterRow r in (Dual ? dedup : raw).Rows.Values) endRows.Add(r.Copy());
             }
         }
@@ -768,6 +927,7 @@ public class Meter
         alertSeen[txt] = DateTime.UtcNow; if (alertSeen.Count > 200) alertSeen.Clear();
         alerts.Add(txt);
     }
+    public volatile int RareMin = 4;
     public List<string> TakeAlerts() { lock (Lock) { List<string> r = alerts; alerts = new List<string>(); return r; } }
 
     void FeedJeu(string line)
@@ -788,33 +948,66 @@ public class Meter
         lock (Lock)
         {
             System.Text.RegularExpressions.Match k = KamasRx.Match(msg);
-            if (k.Success) { kamas += FightStats.Num(k.Groups[1].Value); return; }
+            long lt = T(line);
+            if (k.Success)
+            {
+                long v = FightStats.Num(k.Groups[1].Value); kamas += v; lastGain = Clock();
+                if (Trace != null) Trace.AppendLine("KAMAS " + TS(lt) + " +" + v + " late=" + LateForLast(lt) + " lastRec=" + (lastRec != null) + " pend=" + (pendingEnd != DateTime.MinValue) + " ls=" + TS(lastStartT) + " le=" + TS(lastEndT) + " active=" + raw.Active);
+                if (LateForLast(lt)) { lastRec.Kamas += v; SaveHistory(); LastRecChanged = true; }
+                return;
+            }
             System.Text.RegularExpressions.Match l = LootRx.Match(msg);
-            if (l.Success) { string n = l.Groups[2].Value.Trim(); long c; loot.TryGetValue(n, out c); loot[n] = c + long.Parse(l.Groups[1].Value); }
+            if (l.Success)
+            {
+                string n = l.Groups[2].Value.Trim(); long c, q = long.Parse(l.Groups[1].Value); loot.TryGetValue(n, out c); loot[n] = c + q; lastGain = Clock();
+                if (LateForLast(lt))
+                {
+                    lastRec.Items += q; int ix = lastRec.Loot.FindIndex(e => e.Key == n);
+                    if (ix >= 0) lastRec.Loot[ix] = new KeyValuePair<string, long>(n, lastRec.Loot[ix].Value + q); else lastRec.Loot.Add(new KeyValuePair<string, long>(n, q));
+                    lastRec.Loot.Sort((a, b2) => b2.Value.CompareTo(a.Value)); SaveHistory(); LastRecChanged = true;
+                }
+                GameData.Info gi = GameData.Get(n);
+                if (gi != null && gi.Rarity >= RareMin && gi.Rarity <= 7) Alert("\u0001" + n + "\u0002" + GameData.RarityName[gi.Rarity] + (gi.Level > 0 ? ", niveau " + gi.Level : ""));
+            }
         }
     }
 
     // Resume du combat : attendu 2,5 s apres la fin (l'XP, les kamas et le butin arrivent juste apres).
+    // Resume du combat : on attend que les deux clients aient ecrit l'XP, les kamas et le butin
+    // (plus rien de nouveau pendant 4 s), 30 s au maximum.
     public FightRecord TakeSummary()
     {
         lock (Lock)
         {
-            if (pendingEnd == DateTime.MinValue || (Clock() - pendingEnd).TotalSeconds < 2.5) return null;
-            if (raw.Active) { pendingEnd = DateTime.MinValue; return null; }
-            pendingEnd = DateTime.MinValue;
-            FightRecord f = new FightRecord(); f.When = DateTime.Now; f.Secs = (int)(LastEnd - fsTime).TotalSeconds;
-            long xs = 0; foreach (XpRow q in xp.Values) xs += q.Gained; f.Xp = Math.Max(0, xs - fsXp);
-            f.Kamas = Math.Max(0, kamas - fsKamas);
-            foreach (KeyValuePair<string, long> kv in loot) { long b; fsLoot.TryGetValue(kv.Key, out b); if (kv.Value > b) { f.Loot.Add(new KeyValuePair<string, long>(kv.Key, kv.Value - b)); f.Items += kv.Value - b; } }
-            f.Loot.Sort((a, b2) => b2.Value.CompareTo(a.Value));
-            if (endRows != null) foreach (MeterRow r in endRows) if (r.Dmg > 0 && ally(r.Name)) { f.Team.Add(new KeyValuePair<string, long>(r.Name, r.Dmg)); f.TeamDmg += r.Dmg; }
-            f.Team.Sort((a, b2) => b2.Value.CompareTo(a.Value));
-            if (f.Team.Count > 0) { f.Best = f.Team[0].Key; f.BestDmg = f.Team[0].Value; }
-            if (f.TeamDmg == 0 && f.Xp == 0 && f.Kamas == 0 && f.Items == 0) return null;
+            FightRecord f = null;
+            if (ready != null) { f = ready; ready = null; }
+            else
+            {
+                if (pendingEnd == DateTime.MinValue || raw.Active) return null;
+                double since = (Clock() - pendingEnd).TotalSeconds, quiet = (Clock() - (lastGain > pendingEnd ? lastGain : pendingEnd)).TotalSeconds;
+                if (since < 30 && (since < 2.5 || quiet < 4)) return null;
+                pendingEnd = DateTime.MinValue; f = Build();
+            }
+            if (f == null) return null;
+            lastRec = f; if (Trace != null) Trace.AppendLine("SUMMARY kamas=" + f.Kamas + " xp=" + f.Xp);
             History.Insert(0, f); if (History.Count > 50) History.RemoveRange(50, History.Count - 50);
             SaveHistory();
             return f;
         }
+    }
+
+    FightRecord Build()
+    {
+        FightRecord f = new FightRecord(); f.When = DateTime.Now; f.Secs = (int)(LastEnd - fsTime).TotalSeconds;
+        long xs = 0; foreach (XpRow q in xp.Values) xs += q.Gained; f.Xp = Math.Max(0, xs - fsXp);
+        f.Kamas = Math.Max(0, kamas - fsKamas);
+        foreach (KeyValuePair<string, long> kv in loot) { long b; fsLoot.TryGetValue(kv.Key, out b); if (kv.Value > b) { f.Loot.Add(new KeyValuePair<string, long>(kv.Key, kv.Value - b)); f.Items += kv.Value - b; } }
+        f.Loot.Sort((a, b2) => b2.Value.CompareTo(a.Value));
+        if (endRows != null) foreach (MeterRow r in endRows) if (r.Dmg > 0 && ally(r.Name)) { f.Team.Add(new KeyValuePair<string, long>(r.Name, r.Dmg)); f.TeamDmg += r.Dmg; }
+        f.Team.Sort((a, b2) => b2.Value.CompareTo(a.Value));
+        if (f.Team.Count > 0) { f.Best = f.Team[0].Key; f.BestDmg = f.Team[0].Value; }
+        if (f.TeamDmg == 0 && f.Xp == 0 && f.Kamas == 0 && f.Items == 0) return null;
+        return f;
     }
 
     public void SaveHistory()
@@ -832,7 +1025,7 @@ public class Meter
     {
         lock (Lock)
         {
-            hours = baseHours + (DateTime.UtcNow - start).TotalHours;
+            hours = baseHours + (DateTime.UtcNow - start).TotalHours - kOff; if (hours < 0) hours = 0;
             top = new List<KeyValuePair<string, long>>(loot);
             top.Sort((a, b) => b.Value.CompareTo(a.Value));
             items = 0; foreach (long v in loot.Values) items += v;
@@ -865,7 +1058,7 @@ public class Meter
                     foreach (KeyValuePair<string, long> kv in r.Spells) l.Add("s|" + B64(r.Name) + "|" + B64(kv.Key) + "|" + kv.Value);
                 }
                 foreach (XpRow x in xp.Values) l.Add("x|" + B64(x.Name) + "|" + x.Gained + "|" + x.Remaining);
-                l.Add("k|" + kamas);
+                l.Add("k|" + kamas); l.Add("ko|" + kOff.ToString(CultureInfo.InvariantCulture));
                 foreach (KeyValuePair<string, long> kv in loot) l.Add("l|" + B64(kv.Key) + "|" + kv.Value);
                 File.WriteAllLines(SavePath, l.ToArray());
             }
@@ -880,6 +1073,7 @@ public class Meter
             try
             {
                 if (!File.Exists(SavePath)) return;
+                bool sawK = false;
                 foreach (string line in File.ReadAllLines(SavePath))
                 {
                     string[] p = line.Split('|');
@@ -889,18 +1083,20 @@ public class Meter
                         else if (p[0] == "d") { MeterRow r = new MeterRow(); r.Name = U64(p[1]); r.Dmg = long.Parse(p[2]); r.Heal = long.Parse(p[3]); r.Taken = long.Parse(p[4]); r.Armor = long.Parse(p[5]); r.Hits = int.Parse(p[6]); r.Cast = p[7] == "1"; if (p.Length > 8) r.SumDmg = long.Parse(p[8]); session[r.Name] = r; }
                         else if (p[0] == "s") { MeterRow r; if (session.TryGetValue(U64(p[1]), out r)) r.Spells[U64(p[2])] = long.Parse(p[3]); }
                         else if (p[0] == "x") { XpRow x = new XpRow(); x.Name = U64(p[1]); x.Gained = long.Parse(p[2]); x.Remaining = long.Parse(p[3]); xp[x.Name] = x; }
-                        else if (p[0] == "k") kamas = long.Parse(p[1]);
+                        else if (p[0] == "k") { kamas = long.Parse(p[1]); sawK = true; }
+                        else if (p[0] == "ko") kOff = double.Parse(p[1], CultureInfo.InvariantCulture);
                         else if (p[0] == "l") loot[U64(p[1])] = long.Parse(p[2]);
                     }
                     catch { }
                 }
+                if (!sawK) kOff = baseHours; // les kamas n'etaient pas encore comptes pendant ces heures
                 start = DateTime.UtcNow;
             }
             catch { }
         }
     }
 
-    public void ResetSession() { lock (Lock) { session.Clear(); xp.Clear(); loot.Clear(); kamas = 0; start = DateTime.UtcNow; baseHours = 0; } Save(); }
+    public void ResetSession() { lock (Lock) { session.Clear(); xp.Clear(); loot.Clear(); kamas = 0; kOff = 0; start = DateTime.UtcNow; baseHours = 0; } Save(); }
 
     // Copie de l'etat pour l'affichage : combat en cours, ou total de la session.
     public List<MeterRow> Snapshot(bool sess, out bool active, out bool ended, out bool dual)
@@ -944,28 +1140,51 @@ public class Meter
         return best;
     }
 
+    // Les deux clients Wakfu ecrivent dans le MEME fichier, chacun a sa propre position :
+    // ils s'ecrasent mutuellement des lignes. On relit donc regulierement la fin du fichier
+    // et on traite toute ligne pas encore vue (meme si elle est apparue "au milieu").
     public void TailLoop()
     {
-        long pos = -1; string path = null; StringBuilder part = new StringBuilder(); DateTime nextFind = DateTime.MinValue;
+        string path = null; DateTime nextFind = DateTime.MinValue; bool first = true;
+        Dictionary<string, int> seen = new Dictionary<string, int>(); Queue<KeyValuePair<long, string>> order = new Queue<KeyValuePair<long, string>>();
+        const int Window = 384 * 1024;
         while (Run)
         {
             try
             {
-                if (DateTime.UtcNow >= nextFind) { string p = FindLog(); nextFind = DateTime.UtcNow.AddSeconds(30); if (p != path) { path = p; pos = -1; LogPath = p; part.Length = 0; } }
-                if (path != null) using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                if (DateTime.UtcNow >= nextFind) { string p = FindLog(); nextFind = DateTime.UtcNow.AddSeconds(30); if (p != path) { path = p; LogPath = p; first = true; } }
+                if (path != null)
                 {
-                    if (pos < 0) pos = fs.Length; else if (fs.Length < pos) pos = 0;
-                    if (fs.Length > pos)
+                    byte[] buf; long len;
+                    using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                     {
-                        fs.Position = pos; byte[] buf = new byte[fs.Length - pos]; int n = fs.Read(buf, 0, buf.Length); pos += n;
-                        part.Append(Encoding.UTF8.GetString(buf, 0, n));
-                        string all = part.ToString(); int last = all.LastIndexOf('\n');
-                        if (last >= 0) { part.Length = 0; part.Append(all.Substring(last + 1)); foreach (string l in all.Substring(0, last).Split('\n')) FeedLine(l.TrimEnd('\r')); }
+                        len = fs.Length; long from = Math.Max(0, len - Window);
+                        fs.Position = from; buf = new byte[len - from]; int n = 0, r; while (n < buf.Length && (r = fs.Read(buf, n, buf.Length - n)) > 0) n += r;
+                        if (n < buf.Length) Array.Resize(ref buf, n);
+                        if (from > 0) { int nl = Array.IndexOf(buf, (byte)10); if (nl >= 0) { byte[] b2 = new byte[buf.Length - nl - 1]; Array.Copy(buf, nl + 1, b2, 0, b2.Length); buf = b2; } }
                     }
+                    string txt = Encoding.UTF8.GetString(buf); int last = txt.LastIndexOf('\n');
+                    string[] lines = last >= 0 ? txt.Substring(0, last).Split('\n') : new string[0];
+                    Dictionary<string, int> cnt = new Dictionary<string, int>();
+                    foreach (string raw0 in lines)
+                    {
+                        string line = raw0.TrimEnd('\r'); long t = T(line); if (t < 0) continue; // ligne abimee par l'autre client
+                        int c; cnt.TryGetValue(line, out c); c++; cnt[line] = c;
+                        int sn; seen.TryGetValue(line, out sn);
+                        if (c > sn)
+                        {
+                            seen[line] = c; if (sn == 0) order.Enqueue(new KeyValuePair<long, string>(t, line));
+                            if (!first) FeedLine(line);
+                        }
+                    }
+                    first = false;
+                    // oubli des lignes tres anciennes (plus de 30 min) pour garder une memoire legere
+                    while (order.Count > 20000 || (order.Count > 0 && lines.Length > 0 && Math.Abs(T(lines[lines.Length - 1].TrimEnd('\r')) - order.Peek().Key) > 1800000 && !cnt.ContainsKey(order.Peek().Value)))
+                    { KeyValuePair<long, string> o = order.Dequeue(); seen.Remove(o.Value); }
                 }
             }
             catch { }
-            Thread.Sleep(300);
+            Thread.Sleep(250);
         }
     }
 
@@ -974,16 +1193,19 @@ public class Meter
     {
         string txt; using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (StreamReader sr = new StreamReader(fs, Encoding.UTF8)) txt = sr.ReadToEnd();
         string[] ls = txt.Split('\n'); Meter mt = new Meter();
-        DateTime now = DateTime.Today; mt.Clock = delegate { return now; }; mt.HistPath = Path.Combine(Path.GetTempPath(), "wf_hist_test.txt"); StringBuilder sb = new StringBuilder();
+        DateTime now = DateTime.Today; mt.Clock = delegate { return now; }; Meter.Trace = new StringBuilder(); mt.HistPath = Path.Combine(Path.GetTempPath(), "wf_hist_test.txt"); string ownE = Environment.GetEnvironmentVariable("WF_OWN"); if (!string.IsNullOrEmpty(ownE)) { List<string> own = new List<string>(ownE.Split(',')); mt.IsAlly = nm => own.Contains(nm); } StringBuilder sb = new StringBuilder();
         for (int i = Math.Max(0, ls.Length - n); i < ls.Length; i++)
         {
             System.Text.RegularExpressions.Match tm = System.Text.RegularExpressions.Regex.Match(ls[i], @"^(\d\d):(\d\d):(\d\d),(\d{3})");
             if (tm.Success) now = DateTime.Today.AddHours(int.Parse(tm.Groups[1].Value)).AddMinutes(int.Parse(tm.Groups[2].Value)).AddSeconds(int.Parse(tm.Groups[3].Value)).AddMilliseconds(int.Parse(tm.Groups[4].Value));
             FightRecord fr = mt.TakeSummary();
-            if (fr != null) sb.AppendLine("FIGHT " + now.ToString("HH:mm:ss") + " dur=" + fr.Secs + " team=" + fr.TeamDmg + " best=" + fr.Best + " xp=" + fr.Xp + " kamas=" + fr.Kamas + " items=" + fr.Items);
+            if (fr != null) { sb.AppendLine("FIGHT " + now.ToString("HH:mm:ss") + " dur=" + fr.Secs + " team=" + fr.TeamDmg + " xp=" + fr.Xp + " kamas=" + fr.Kamas + " items=" + fr.Items); foreach (KeyValuePair<string, long> kv in fr.Team) sb.AppendLine("   " + kv.Key + " " + kv.Value); foreach (KeyValuePair<string, long> kv in fr.Loot) sb.AppendLine("   + " + kv.Key + " x" + kv.Value); }
             mt.FeedLine(ls[i].TrimEnd('\r'));
         }
         foreach (string al in mt.TakeAlerts()) sb.AppendLine("ALERT " + al);
+        sb.AppendLine("TRACE"); sb.Append(Meter.Trace.ToString());
+        { now = now.AddSeconds(60); FightRecord fr = mt.TakeSummary(); if (fr != null) sb.AppendLine("FIGHT(fin) team=" + fr.TeamDmg + " xp=" + fr.Xp + " kamas=" + fr.Kamas + " items=" + fr.Items); }
+        if (mt.History.Count > 0) { FightRecord h0 = mt.History[0]; sb.AppendLine("LAST team=" + h0.TeamDmg + " xp=" + h0.Xp + " kamas=" + h0.Kamas + " items=" + h0.Items); foreach (KeyValuePair<string, long> kv in h0.Team) sb.AppendLine("   " + kv.Key + " " + kv.Value); foreach (KeyValuePair<string, long> kv in h0.Loot) sb.AppendLine("   + " + kv.Key + " x" + kv.Value); }
         bool a, e, d;
         foreach (MeterRow r in mt.Snapshot(false, out a, out e, out d))
         {
@@ -1036,26 +1258,24 @@ public class MeterForm : Form
         bool ok = false; foreach (Screen sc in Screen.AllScreens) if (sc.WorkingArea.Contains(loc)) ok = true;
         Location = ok ? loc : new Point(wa.Right - 410, wa.Top + 140);
         ContextMenuStrip cm = new ContextMenuStrip();
-        AddOpt(cm, "Total de la session (au lieu du combat en cours)", delegate { return s.MSession; }, delegate (bool v) { s.MSession = v; });
-        cm.Items.Add(new ToolStripMenuItem("Remettre la session à zéro (dégâts, XP, kamas)", null, delegate { meter.ResetSession(); Rebuild(); }));
+        AddOpt(cm.Items, "Total de la session (au lieu du combat en cours)", delegate { return s.MSession; }, delegate (bool v) { s.MSession = v; });
+        cm.Items.Add(new ToolStripMenuItem("Remettre la session \u00e0 z\u00e9ro", null, delegate { meter.ResetSession(); Rebuild(); }));
         cm.Items.Add(new ToolStripSeparator());
-        AddOpt(cm, "Afficher l'XP par heure", delegate { return s.MXp; }, delegate (bool v) { s.MXp = v; });
-        AddOpt(cm, "Afficher les dégâts par personnage", delegate { return s.MDmg; }, delegate (bool v) { s.MDmg = v; });
-        AddOpt(cm, "Afficher les kamas", delegate { return s.MKamas; }, delegate (bool v) { s.MKamas = v; });
-        AddOpt(cm, "Afficher le butin", delegate { return s.MLoot; }, delegate (bool v) { s.MLoot = v; });
-        AddOpt(cm, "Afficher les dégâts reçus", delegate { return s.MTaken; }, delegate (bool v) { s.MTaken = v; });
-        AddOpt(cm, "Afficher les soins donnés", delegate { return s.MHeal; }, delegate (bool v) { s.MHeal = v; });
-        AddOpt(cm, "Afficher l'armure donnée", delegate { return s.MArmor; }, delegate (bool v) { s.MArmor = v; });
-        AddOpt(cm, "Afficher la part des invocations", delegate { return s.MSummon; }, delegate (bool v) { s.MSummon = v; });
-        AddOpt(cm, "Afficher les ennemis", delegate { return s.MFoes; }, delegate (bool v) { s.MFoes = v; });
-        cm.Items.Add(new ToolStripSeparator());
-        AddOpt(cm, "R\u00e9sum\u00e9 \u00e0 la fin de chaque combat", delegate { return s.MSummary; }, delegate (bool v) { s.MSummary = v; });
-        AddOpt(cm, "Cacher hors combat (sauf kamas et butin)", delegate { return s.MHideOut; }, delegate (bool v) { s.MHideOut = v; });
-        AddOpt(cm, "Laisser passer les clics (se r\u00e9active par l'ic\u00f4ne)", delegate { return s.MClick; }, delegate (bool v) { s.MClick = v; ApplyStyle(); });
+        ToolStripMenuItem show = new ToolStripMenuItem("Afficher"); cm.Items.Add(show);
+        AddOpt(show.DropDownItems, "D\u00e9g\u00e2ts par personnage", delegate { return s.MDmg; }, delegate (bool v) { s.MDmg = v; });
+        AddOpt(show.DropDownItems, "XP par heure", delegate { return s.MXp; }, delegate (bool v) { s.MXp = v; });
+        AddOpt(show.DropDownItems, "Kamas", delegate { return s.MKamas; }, delegate (bool v) { s.MKamas = v; });
+        AddOpt(show.DropDownItems, "Butin", delegate { return s.MLoot; }, delegate (bool v) { s.MLoot = v; });
+        show.DropDownItems.Add(new ToolStripSeparator());
+        AddOpt(show.DropDownItems, "D\u00e9g\u00e2ts re\u00e7us", delegate { return s.MTaken; }, delegate (bool v) { s.MTaken = v; });
+        AddOpt(show.DropDownItems, "Soins donn\u00e9s", delegate { return s.MHeal; }, delegate (bool v) { s.MHeal = v; });
+        AddOpt(show.DropDownItems, "Armure donn\u00e9e", delegate { return s.MArmor; }, delegate (bool v) { s.MArmor = v; });
+        AddOpt(show.DropDownItems, "Part des invocations", delegate { return s.MSummon; }, delegate (bool v) { s.MSummon = v; });
+        AddOpt(show.DropDownItems, "Ennemis", delegate { return s.MFoes; }, delegate (bool v) { s.MFoes = v; });
         cm.Items.Add(new ToolStripMenuItem("Historique des combats\u2026", null, delegate { app.OpenHistory(); }));
+        cm.Items.Add(new ToolStripMenuItem("R\u00e9glages du compteur\u2026", null, delegate { app.OpenMeterSettings(); }));
         cm.Items.Add(new ToolStripSeparator());
         cm.Items.Add(new ToolStripMenuItem("Masquer le compteur", null, delegate { app.SetMeter(false); }));
-        cm.Items.Add(new ToolStripMenuItem("Plus de r\u00e9glages\u2026", null, delegate { app.OpenAdvanced(); }));
         cm.Opening += delegate { foreach (KeyValuePair<ToolStripMenuItem, Func<bool>> kv in opts) kv.Key.Checked = kv.Value(); };
         Theme.Menu(cm); ContextMenuStrip = cm;
         tm = new System.Windows.Forms.Timer(); tm.Interval = 500; tm.Tick += delegate { CheckSummary(); WantHidden = s.MHideOut && !s.MKamas && !s.MLoot && !meter.FightActive && (DateTime.UtcNow - meter.LastEnd).TotalSeconds > 20; Rebuild(); }; tm.Start();
@@ -1065,12 +1285,13 @@ public class MeterForm : Form
     SummaryForm sumForm;
     void CheckSummary()
     {
+        if (meter.LastRecChanged) { meter.LastRecChanged = false; if (sumForm != null && !sumForm.IsDisposed) sumForm.Refit(); }
         FightRecord f = meter.TakeSummary();
         if (f == null || !s.MSummary) return;
         try
         {
             if (sumForm != null && !sumForm.IsDisposed) sumForm.Close();
-            sumForm = new SummaryForm(f);
+            sumForm = new SummaryForm(f, s.MSumSecs);
             Rectangle wa = Screen.FromControl(this).WorkingArea;
             int x = Left, y = Bottom + 6;
             if (!Visible || y + sumForm.Height > wa.Bottom) y = Math.Max(wa.Top, (Visible ? Top : wa.Top + 140) - sumForm.Height - 6);
@@ -1081,11 +1302,11 @@ public class MeterForm : Form
         catch { }
     }
 
-    void AddOpt(ContextMenuStrip cm, string text, Func<bool> get, Action<bool> set)
+    void AddOpt(ToolStripItemCollection cm, string text, Func<bool> get, Action<bool> set)
     {
         ToolStripMenuItem it = new ToolStripMenuItem(text); it.Checked = get(); opts.Add(new KeyValuePair<ToolStripMenuItem, Func<bool>>(it, get));
         it.Click += delegate { set(!get()); it.Checked = get(); s.Save(); Rebuild(); };
-        cm.Items.Add(it);
+        cm.Add(it);
     }
 
     void Rebuild()
@@ -1101,6 +1322,8 @@ public class MeterForm : Form
         if (xps.Count > 8) xps.RemoveRange(8, xps.Count - 8);
         long items = 0; kam = meter.KamasSnapshot(out kamHours, out loots, out items);
         if (!s.MLoot) loots = new List<KeyValuePair<string, long>>();
+        if (!s.MLootCommon) loots.RemoveAll(x => { GameData.Info g = GameData.Get(x.Key); return g != null && g.Rarity <= 1 && !g.Equip; });
+        loots.Sort((x, y) => { GameData.Info gx = GameData.Get(x.Key), gy = GameData.Get(y.Key); int rx = gx == null ? 0 : gx.Rarity, ry = gy == null ? 0 : gy.Rarity; if (rx >= 4 || ry >= 4) { int c = ry.CompareTo(rx); if (c != 0) return c; } return y.Value.CompareTo(x.Value); });
         if (loots.Count > 4) loots.RemoveRange(4, loots.Count - 4);
         showKam = s.MKamas; showLoot = s.MLoot; lootTotal = items;
         state = (s.MSession ? "total de la session" : a ? "combat en cours" : e ? "combat terminé" : meter.LogPath == null ? "journal Wakfu introuvable" : "en attente") + (d && (a || e) ? "  ·  2 clients" : "");
@@ -1203,7 +1426,12 @@ public class MeterForm : Form
             if (loots.Count == 0) { TextRenderer.DrawText(g, "Rien ramass\u00e9 pour l'instant", small, new Rectangle(24, y, Width - 40, 16), Theme.Muted, L); y += 17; }
             foreach (KeyValuePair<string, long> kv in loots)
             {
-                TextRenderer.DrawText(g, kv.Key, small, new Rectangle(24, y, Width - 110, 16), Theme.Text, L);
+                GameData.Info gi = GameData.Get(kv.Key);
+                Color nc = gi != null ? GameData.RarityColor(gi.Rarity) : Theme.Text;
+                string extra = gi == null ? "" : gi.Equip && gi.Level > 0 ? "niv " + gi.Level : (s.MLootUses && gi.Uses.Length > 0 ? gi.Uses.Split(',')[0].Split('\u00d7')[0].Trim() : "");
+                int nw = TextRenderer.MeasureText(kv.Key, small).Width;
+                TextRenderer.DrawText(g, kv.Key, small, new Rectangle(24, y, Math.Min(nw + 4, Width - 110), 16), nc, L);
+                if (extra.Length > 0 && nw + 34 < Width - 110) TextRenderer.DrawText(g, "\u00b7 " + extra, small, new Rectangle(24 + nw + 6, y, Width - 110 - nw - 6, 16), Theme.Muted, L);
                 TextRenderer.DrawText(g, "\u00d7 " + kv.Value.ToString("#,0", Nfi), small, new Rectangle(Width - 90, y, 82, 16), Theme.Muted, R);
                 y += 17;
             }
@@ -1249,6 +1477,37 @@ public class MeterForm : Form
     }
 }
 
+// Notification maison : en haut au centre de l'ecran du jeu, ou a cote du compteur.
+public class ToastForm : Form
+{
+    string title, text; Color tint; System.Windows.Forms.Timer t; int life, ms; Font bold, small;
+    public string Url;
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80 | 0x8; return cp; } }
+    public ToastForm(string ti, string tx, Color c, int durMs)
+    {
+        title = ti; text = tx; tint = c; ms = Math.Max(1500, durMs);
+        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
+        BackColor = Theme.Bg; Opacity = 0.96; DoubleBuffered = true; Cursor = Cursors.Hand;
+        bold = new Font("Segoe UI", 9.5f, FontStyle.Bold); small = new Font("Segoe UI", 9f);
+        int w = 380; Size sz = TextRenderer.MeasureText(text, small, new Size(w - 52, 400), TextFormatFlags.WordBreak);
+        Size = new Size(w, 40 + Math.Min(120, sz.Height) + 12);
+        Click += delegate { if (Url != null) { try { Process.Start(Url); } catch { } } Close(); };
+        t = new System.Windows.Forms.Timer(); t.Interval = 100;
+        t.Tick += delegate { if (Bounds.Contains(Cursor.Position)) { life = 0; Opacity = 0.96; return; } life += 100; if (life > ms) Opacity -= 0.1; if (Opacity <= 0.05) { t.Stop(); Close(); } };
+        t.Start();
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        using (LinearGradientBrush br = new LinearGradientBrush(new Rectangle(0, 0, Width, 3), tint, Theme.Accent, 0f)) g.FillRectangle(br, 0, 0, Width, 3);
+        using (Pen p = new Pen(Color.FromArgb(70, 110, 150))) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+        g.SmoothingMode = SmoothingMode.AntiAlias; using (Brush b = new SolidBrush(tint)) g.FillEllipse(b, 14, 16, 12, 12); g.SmoothingMode = SmoothingMode.Default;
+        TextRenderer.DrawText(g, title, bold, new Rectangle(36, 10, Width - 46, 24), Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        TextRenderer.DrawText(g, text, small, new Rectangle(36, 36, Width - 48, Height - 44), Theme.Muted, TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+}
+
 public class SummaryForm : Form
 {
     FightRecord f; System.Windows.Forms.Timer t; Font small, bold; int life = 0;
@@ -1256,16 +1515,17 @@ public class SummaryForm : Form
     protected override bool ShowWithoutActivation { get { return true; } }
     protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80 | 0x8; return cp; } }
     public static string Dur(int secs) { return secs >= 60 ? (secs / 60) + " min " + (secs % 60).ToString("00") : secs + " s"; }
-    public SummaryForm(FightRecord fr)
+    public SummaryForm(FightRecord fr, int secs)
     {
         f = fr; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
         BackColor = Theme.Bg; Opacity = 0.95; DoubleBuffered = true;
         small = new Font("Segoe UI", 8.5f); bold = new Font("Segoe UI", 10f, FontStyle.Bold);
-        int n = Math.Min(3, f.Team.Count), l = Math.Min(3, f.Loot.Count);
+        int n = Math.Min(6, f.Team.Count), l = Math.Min(4, f.Loot.Count);
         Size = new Size(320, 66 + n * 18 + 22 + (l > 0 ? 6 + l * 17 : 0));
         Cursor = Cursors.Hand; Click += delegate { Close(); };
-        t = new System.Windows.Forms.Timer(); t.Interval = 100; t.Tick += delegate { life++; if (life > 70) Opacity -= 0.08; if (Opacity <= 0.05) { t.Stop(); Close(); } }; t.Start();
+        t = new System.Windows.Forms.Timer(); t.Interval = 100; t.Tick += delegate { if (secs <= 0) return; if (Bounds.Contains(Cursor.Position)) { life = 0; Opacity = 0.95; return; } life++; if (life > secs * 10) Opacity -= 0.08; if (Opacity <= 0.05) { t.Stop(); Close(); } }; t.Start();
     }
+    public void Refit() { int n = Math.Min(6, f.Team.Count), l = Math.Min(4, f.Loot.Count); Height = 66 + n * 18 + 22 + (l > 0 ? 6 + l * 17 : 0); Invalidate(); }
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
@@ -1277,7 +1537,7 @@ public class SummaryForm : Form
         int y = 34;
         TextRenderer.DrawText(g, "D\u00e9g\u00e2ts de l'\u00e9quipe", small, new Rectangle(10, y, 180, 18), Theme.Muted, L);
         TextRenderer.DrawText(g, f.TeamDmg.ToString("#,0", Nfi), small, new Rectangle(150, y, Width - 160, 18), Color.FromArgb(255, 190, 90), R); y += 20;
-        for (int i = 0; i < Math.Min(3, f.Team.Count); i++)
+        for (int i = 0; i < Math.Min(6, f.Team.Count); i++)
         {
             TextRenderer.DrawText(g, (i == 0 ? "\u2605 " : "   ") + f.Team[i].Key, small, new Rectangle(16, y, 180, 17), Theme.Text, L);
             TextRenderer.DrawText(g, f.Team[i].Value.ToString("#,0", Nfi), small, new Rectangle(150, y, Width - 160, 17), Theme.Text, R); y += 18;
@@ -1285,7 +1545,7 @@ public class SummaryForm : Form
         y += 4;
         string mid = "XP +" + f.Xp.ToString("#,0", Nfi) + "     Kamas +" + f.Kamas.ToString("#,0", Nfi) + "     " + f.Items + " objets";
         TextRenderer.DrawText(g, mid, small, new Rectangle(10, y, Width - 20, 18), Color.FromArgb(240, 200, 110), L); y += 22;
-        for (int i = 0; i < Math.Min(3, f.Loot.Count); i++)
+        for (int i = 0; i < Math.Min(4, f.Loot.Count); i++)
         {
             TextRenderer.DrawText(g, f.Loot[i].Key, small, new Rectangle(16, y, Width - 90, 16), Theme.Muted, L);
             TextRenderer.DrawText(g, "\u00d7 " + f.Loot[i].Value, small, new Rectangle(Width - 80, y, 70, 16), Theme.Muted, R); y += 17;
@@ -1333,7 +1593,334 @@ public class HistoryForm : Form
     }
 }
 
-public class AdvancedForm : Form
+// Base des onglets : une fenetre sans bordure, posee dans la fenetre de reglages.
+public class TabForm : Form
+{
+    public Action Relaid; public int WantH;
+    Dictionary<Control, int> tops; Rectangle[] cards0; int h0;
+    public virtual void Sync() { }
+    public virtual void CancelCapture() { }
+    protected void Snapshot(Rectangle[] cards)
+    {
+        tops = new Dictionary<Control, int>(); foreach (Control c in Controls) tops[c] = c.Top;
+        cards0 = cards; h0 = ClientSize.Height; WantH = h0;
+    }
+    static int Sy(int y, int[] b) { int d = 0; for (int i = 0; i + 1 < b.Length; i += 2) if (b[i] < y) d += Math.Min(b[i + 1], y) - b[i]; return y - d; }
+    // Cache des bandes horizontales (debut, fin, debut, fin...) et remonte ce qui est en dessous.
+    protected void Collapse(params int[] b)
+    {
+        SuspendLayout();
+        foreach (KeyValuePair<Control, int> kv in tops)
+        {
+            bool hid = false; for (int i = 0; i + 1 < b.Length; i += 2) if (kv.Value >= b[i] && kv.Value < b[i + 1]) hid = true;
+            kv.Key.Visible = !hid; kv.Key.Top = Sy(kv.Value, b);
+        }
+        List<Rectangle> cs = new List<Rectangle>();
+        foreach (Rectangle r in cards0) { int y0 = Sy(r.Y, b), y1 = Sy(r.Bottom, b); if (y1 - y0 >= 30) cs.Add(new Rectangle(r.X, y0, r.Width, y1 - y0)); }
+        WantH = Sy(h0, b); ClientSize = new Size(ClientSize.Width, WantH);
+        Theme.Cards(this, cs.ToArray());
+        ResumeLayout();
+        if (Relaid != null) Relaid();
+    }
+}
+
+// Liste de choix dans le style du logiciel (remplace les listes deroulantes blanches de Windows).
+public class Picker : NiceButton
+{
+    public string[] Items = new string[0]; int idx; public event EventHandler Changed; DateTime closedAt = DateTime.MinValue;
+    public int Index { get { return idx; } set { idx = Math.Max(0, Math.Min(Items.Length - 1, value)); Text = Items.Length > 0 ? Items[idx] : ""; Invalidate(); } }
+    public Picker()
+    {
+        Glyph = "";
+        Click += delegate
+        {
+            // Un 2e clic sur la liste ouverte la ferme (au lieu de la rouvrir).
+            if ((DateTime.UtcNow - closedAt).TotalMilliseconds < 300) return;
+            ContextMenuStrip m = new ContextMenuStrip();
+            m.Closed += delegate { closedAt = DateTime.UtcNow; };
+            for (int i = 0; i < Items.Length; i++)
+            {
+                int k = i;
+                ToolStripMenuItem it = new ToolStripMenuItem(Items[i], null, delegate { Index = k; if (Changed != null) Changed(this, EventArgs.Empty); });
+                it.Checked = i == idx; m.Items.Add(it);
+            }
+            Theme.Menu(m); m.Show(this, new Point(0, Height));
+        };
+    }
+}
+
+public class TabBar : Control
+{
+    public string[] Items = new string[0], Glyphs = new string[0]; int sel, hov = -1; public event EventHandler Changed;
+    Font f = new Font("Segoe UI", 9f), fb = new Font("Segoe UI Semibold", 9f);
+    public int Selected { get { return sel; } set { sel = value; Invalidate(); } }
+    public TabBar()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        Cursor = Cursors.Hand;
+    }
+    // Onglets en forme de boutons : chacun a son fond, son contour et son icone.
+    Rectangle[] Rects()
+    {
+        int n = Items.Length; Rectangle[] r = new Rectangle[n]; if (n == 0) return r;
+        int gap = 6, x0 = 16, w = (Width - 2 * x0 - gap * (n - 1)) / n;
+        for (int i = 0; i < n; i++) r[i] = new Rectangle(x0 + i * (w + gap), 4, w, Height - 8);
+        return r;
+    }
+    int Hit(Point p) { Rectangle[] r = Rects(); for (int i = 0; i < r.Length; i++) if (r[i].Contains(p)) return i; return -1; }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; g.Clear(Theme.Bg); g.SmoothingMode = SmoothingMode.AntiAlias; Rectangle[] r = Rects();
+        for (int i = 0; i < r.Length; i++)
+        {
+            bool a = i == sel, h = i == hov;
+            using (GraphicsPath p = NiceButton.Round(new RectangleF(r[i].X + 0.5f, r[i].Y + 0.5f, r[i].Width - 1, r[i].Height - 1), 10f))
+            {
+                if (a) using (LinearGradientBrush br = new LinearGradientBrush(r[i], Color.FromArgb(200, Theme.Gold), Color.FromArgb(200, Theme.Accent), 0f)) g.FillPath(br, p);
+                else using (Brush br = new SolidBrush(h ? Color.FromArgb(60, 70, 110) : Color.FromArgb(30, 34, 62))) g.FillPath(br, p);
+                using (Pen pn = new Pen(a ? Color.FromArgb(220, 255, 255, 255) : h ? Theme.Accent : Color.FromArgb(80, 110, 140, 190))) g.DrawPath(pn, p);
+            }
+            Color fg = a ? Color.White : h ? Theme.Text : Color.FromArgb(185, 195, 220);
+            string gl = i < Glyphs.Length ? Glyphs[i] : null;
+            Size ts = TextRenderer.MeasureText(Items[i], a ? fb : f);
+            int gw = gl != null && Theme.SmallGlyph != null ? 18 : 0, tw = Math.Min(ts.Width, r[i].Width - gw - 8), x = r[i].X + (r[i].Width - gw - tw) / 2;
+            if (gw > 0) TextRenderer.DrawText(g, gl, Theme.SmallGlyph, new Rectangle(x, r[i].Y, gw, r[i].Height), fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, Items[i], a ? fb : f, new Rectangle(x + gw, r[i].Y, tw + 4, r[i].Height), fg, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+    }
+    protected override void OnMouseMove(MouseEventArgs e) { int h = Hit(e.Location); if (h != hov) { hov = h; Invalidate(); } base.OnMouseMove(e); }
+    protected override void OnMouseLeave(EventArgs e) { hov = -1; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { int h = Hit(e.Location); if (h >= 0 && h != sel) { sel = h; Invalidate(); if (Changed != null) Changed(this, EventArgs.Empty); } base.OnMouseDown(e); }
+}
+
+// La fenetre de reglages : un seul endroit, quatre onglets, tout s'applique tout de suite.
+public class HubForm : Form
+{
+    Settings s; WakfuFocusApp app; TabBar bar; Panel panel; TabForm[] tabs = new TabForm[4]; NiceButton helpB, closeB; int cur = -1;
+    const int Top0 = 106, W = 460;
+    public HubForm(Settings st, Icon icon, WakfuFocusApp owner)
+    {
+        s = st; app = owner; Text = "WakfuFocus - Réglages"; Icon = icon;
+        FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; MinimizeBox = true; ShowInTaskbar = true; StartPosition = FormStartPosition.CenterScreen;
+        Font = new Font("Segoe UI", 9.5f); BackColor = Theme.Bg; ForeColor = Theme.Text; ClientSize = new Size(W, 600);
+        PictureBox logo = new PictureBox(); logo.SetBounds(20, 12, 40, 40); logo.SizeMode = PictureBoxSizeMode.Zoom; logo.Image = SettingsForm.LogoFromIco();
+        Label title = new Label(); title.Text = "WakfuFocus"; title.SetBounds(66, 6, 260, 30); title.Font = new Font("Segoe UI Semibold", 15f); title.ForeColor = Theme.Text;
+        Label sub = new Label(); sub.Text = "La bonne fenêtre, au bon moment."; sub.SetBounds(69, 35, 300, 18); sub.Font = new Font("Segoe UI", 8.25f); sub.ForeColor = Theme.Muted;
+        Label ver = new Label(); ver.Text = "v" + WakfuFocusApp.AppVersion; ver.SetBounds(W - 90, 16, 74, 18); ver.TextAlign = ContentAlignment.MiddleRight; ver.ForeColor = Theme.Muted; ver.Font = sub.Font; ver.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        bar = new TabBar(); bar.Items = new string[] { "Bascule", "Persos", "Compteur", "Alertes" }; bar.Glyphs = new string[] { "\uE8AB", "\uE716", "\uE945", "\uEA8F" }; bar.SetBounds(0, 62, W, 40);
+        bar.Changed += delegate { ShowTab(bar.Selected); };
+        panel = new Panel(); panel.AutoScroll = true; panel.BackColor = Theme.Bg; panel.Location = new Point(0, Top0); panel.Size = new Size(W, 400);
+        helpB = new NiceButton(); helpB.Kind = 2; helpB.Text = "Aide"; helpB.Glyph = ""; helpB.Click += delegate { using (Form h = SettingsForm.BuildHelp(Icon, Font)) h.ShowDialog(this); };
+        closeB = new NiceButton(); closeB.Kind = 1; closeB.Text = "Fermer"; closeB.Glyph = ""; closeB.Click += delegate { Hide(); };
+        Controls.AddRange(new Control[] { logo, title, sub, ver, bar, panel, helpB, closeB });
+        Paint += delegate (object o, PaintEventArgs e) { using (LinearGradientBrush br = new LinearGradientBrush(new Rectangle(0, 0, Math.Max(1, ClientSize.Width), 4), Theme.Gold, Theme.Accent, 0f)) e.Graphics.FillRectangle(br, 0, 0, ClientSize.Width, 4); };
+        Deactivate += delegate { foreach (TabForm t in tabs) if (t != null) t.CancelCapture(); };
+        Theme.DarkTitle(this);
+        ShowTab(0);
+        for (int k = 1; k < 4; k++) Ensure(k); // prets d'avance : le changement d'onglet est instantane
+    }
+    TabForm Make(int i)
+    {
+        if (i == 0) return new SettingsForm(s, Icon, app);
+        if (i == 1) return new AdvancedForm(s, Icon, app);
+        if (i == 2) return new MeterTab(s, app);
+        return new MoreTab(s, app);
+    }
+    // Fenetre entierement double-tamponnee : plus de clignotement en changeant d'onglet.
+    protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x02000000; return cp; } }
+    TabForm Ensure(int i)
+    {
+        if (tabs[i] == null)
+        {
+            TabForm t = Make(i); t.TopLevel = false; t.FormBorderStyle = FormBorderStyle.None; t.Visible = false;
+            t.ClientSize = new Size(W, t.WantH); t.Location = new Point(0, 0);
+            t.Relaid = delegate { DoLayout(); }; panel.Controls.Add(t); tabs[i] = t;
+        }
+        return tabs[i];
+    }
+    public void ShowTab(int i)
+    {
+        i = Math.Max(0, Math.Min(3, i));
+        TabForm t = Ensure(i);
+        SuspendLayout(); panel.SuspendLayout();
+        for (int k = 0; k < 4; k++) if (tabs[k] != null && k != i) tabs[k].CancelCapture();
+        cur = i; bar.Selected = i;
+        t.Sync(); DoLayout(); panel.AutoScrollPosition = new Point(0, 0);
+        t.Visible = true;
+        for (int k = 0; k < 4; k++) if (tabs[k] != null && k != i && tabs[k].Visible) tabs[k].Visible = false;
+        panel.ResumeLayout(true); ResumeLayout(true);
+    }
+    void DoLayout()
+    {
+        if (cur < 0 || tabs[cur] == null) return; TabForm t = tabs[cur];
+        Rectangle wa = Screen.FromControl(this).WorkingArea;
+        int maxP = Math.Max(200, wa.Height - Top0 - 56 - SystemInformation.CaptionHeight - 24);
+        int ph = Math.Min(t.WantH, maxP); bool sc = t.WantH > ph;
+        int w = W + (sc ? SystemInformation.VerticalScrollBarWidth : 0);
+        if (t.ClientSize.Height != t.WantH || t.ClientSize.Width != W) t.ClientSize = new Size(W, t.WantH);
+        panel.AutoScroll = sc;
+        panel.Size = new Size(w, ph);
+        ClientSize = new Size(w, Top0 + ph + 56);
+        helpB.SetBounds(16, Top0 + ph + 10, 96, 36); closeB.SetBounds(w - 16 - 110, Top0 + ph + 10, 110, 36);
+        bar.Width = w;
+        if (Visible && Bottom > wa.Bottom) Top = Math.Max(wa.Top, wa.Bottom - Height);
+    }
+    // La croix cache la fenetre (le logiciel continue pres de l'horloge).
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; foreach (TabForm t in tabs) if (t != null) t.CancelCapture(); Hide(); }
+        base.OnFormClosing(e);
+    }
+    public void RefreshState() { SettingsForm f = tabs[0] as SettingsForm; if (f != null) f.RefreshState(); }
+    public void SyncAll() { foreach (TabForm t in tabs) if (t != null) t.Sync(); }
+}
+
+// Onglet Compteur : tout ce qui concerne la petite fenetre par-dessus le jeu.
+public class MeterTab : TabForm
+{
+    Settings s; WakfuFocusApp app; bool loading = true;
+    CheckBox cbMeter, cbHide, cbClick, cbKeep, cbSum, cbCommon, cbUses; CheckBox[] m = new CheckBox[10]; Picker op, dur;
+    static readonly int[] Durs = { 5, 10, 15, 30, 60, 0 }, Ops = { 100, 90, 75, 60, 45 };
+    public MeterTab(Settings cur, WakfuFocusApp owner)
+    {
+        s = cur; app = owner; FormBorderStyle = FormBorderStyle.None; ClientSize = new Size(460, 672); Font = new Font("Segoe UI", 9.5f);
+        Font small = new Font("Segoe UI", 8.25f), secF = new Font("Segoe UI", 8.25f, FontStyle.Bold);
+        Func<string, int, Label> Sec = (t, y) => { Label l = new Label(); l.Text = t; l.SetBounds(28, y, 400, 18); return l; };
+        Func<string, int, int, int, CheckBox> CB = (t, x, y, w) => { CheckBox c = new CheckBox(); c.Text = t; c.SetBounds(x, y, w, 24); c.CheckedChanged += delegate { Save(); }; return c; };
+        Label s1 = Sec("CE QUE MONTRE LE COMPTEUR", 24);
+        cbMeter = CB("Afficher le compteur par-dessus le jeu", 28, 46, 404);
+        string[] nm = { "Dégâts par perso", "XP par heure", "Kamas gagnés", "Butin ramassé", "Soins donnés", "Armure donnée", "Dégâts reçus", "Part des invocations", "Ennemis", "Total de la session" };
+        for (int i = 0; i < 10; i++) m[i] = CB(nm[i], i % 2 == 0 ? 28 : 236, 78 + (i / 2) * 24, 196);
+        Label i1 = new Label(); i1.Text = "Glisser = déplacer · clic sur un perso = détail par sort · clic droit = menu."; i1.SetBounds(28, 202, 404, 18); i1.ForeColor = Color.DimGray;
+
+        Label s2 = Sec("COMPORTEMENT", 248);
+        cbHide = CB("Cacher hors combat (garde les kamas et le butin)", 28, 270, 404);
+        cbClick = CB("Laisser passer les clics (ne bouge plus en jouant)", 28, 294, 404);
+        cbKeep = CB("Garder les totaux quand je ferme WakfuFocus", 28, 318, 404);
+        Label lo = new Label(); lo.Text = "Opacité :"; lo.SetBounds(28, 354, 120, 22);
+        op = new Picker(); op.SetBounds(150, 349, 130, 30); string[] oi = new string[Ops.Length]; for (int i = 0; i < Ops.Length; i++) oi[i] = Ops[i] + " %"; op.Items = oi; op.Changed += delegate { Save(); };
+
+        Label s3 = Sec("FIN DE COMBAT", 408);
+        cbSum = CB("Afficher un résumé à la fin de chaque combat", 28, 430, 404);
+        Label ld = new Label(); ld.Text = "Reste affiché :"; ld.SetBounds(28, 466, 120, 22);
+        dur = new Picker(); dur.SetBounds(150, 461, 282, 30); string[] di = new string[Durs.Length]; for (int i = 0; i < Durs.Length; i++) di[i] = Durs[i] == 0 ? "jusqu'à ce que je clique dessus" : Durs[i] + " secondes"; dur.Items = di; dur.Changed += delegate { Save(); };
+        NiceButton hist = new NiceButton(); hist.Text = "Historique des combats"; hist.Glyph = ""; hist.SetBounds(28, 502, 200, 34); hist.Click += delegate { app.OpenHistory(); };
+        NiceButton reset = new NiceButton(); reset.Text = "Remettre à zéro"; reset.Glyph = ""; reset.SetBounds(236, 502, 196, 34);
+        reset.Click += delegate { if (MessageBox.Show("Remettre à zéro les dégâts, l'XP, les kamas et le butin de la session ?", "WakfuFocus", MessageBoxButtons.YesNo) == DialogResult.Yes) app.ResetMeter(); };
+
+        Label s4 = Sec("BUTIN", 564);
+        cbCommon = CB("Montrer aussi les ressources communes", 28, 586, 404);
+        cbUses = CB("Montrer \u00e0 quel m\u00e9tier sert chaque ressource", 28, 610, 404);
+        Label i4 = new Label(); i4.Text = "Les couleurs suivent la raret\u00e9 (donn\u00e9es officielles d'Ankama)."; i4.SetBounds(28, 636, 404, 18); i4.ForeColor = Color.DimGray;
+        Controls.AddRange(new Control[] { s1, cbMeter, i1, s2, cbHide, cbClick, cbKeep, lo, op, s3, cbSum, ld, dur, hist, reset, s4, cbCommon, cbUses, i4 }); Controls.AddRange(m);
+        Theme.Apply(this, new Rectangle[] { new Rectangle(16, 12, 428, 216), new Rectangle(16, 236, 428, 152), new Rectangle(16, 396, 428, 150), new Rectangle(16, 552, 428, 110) });
+        foreach (Label l in new Label[] { s1, s2, s3, s4 }) { l.ForeColor = Theme.Gold; l.Font = secF; }
+        i1.Font = small; i4.Font = small;
+        Theme.Header(this, s4, "\uE7B8"); Theme.Ico(this, cbCommon, "\uE7B8", Color.FromArgb(120, 230, 150)); Theme.Ico(this, cbUses, "\uE90F", Theme.Accent);
+        Theme.Header(this, s1, ""); Theme.Header(this, s2, ""); Theme.Header(this, s3, "");
+        Color or = Color.FromArgb(255, 190, 90), gr = Color.FromArgb(120, 230, 150), ye = Color.FromArgb(240, 200, 110), re = Color.FromArgb(255, 125, 125), vi = Color.FromArgb(190, 165, 255);
+        string[] gl = { "", "", "", "", "", "", "", "", "", "" };
+        Color[] gc = { or, Theme.Gold, ye, gr, gr, ye, re, vi, Theme.Accent, Theme.Accent };
+        for (int i = 0; i < 10; i++) Theme.Ico(this, m[i], gl[i], gc[i]);
+        Theme.Ico(this, cbMeter, "", or); Theme.Ico(this, cbHide, "", Theme.Accent); Theme.Ico(this, cbClick, "", Theme.Accent); Theme.Ico(this, cbKeep, "", Theme.Accent); Theme.Ico(this, cbSum, "", Theme.Accent);
+        WantH = ClientSize.Height;
+        Sync();
+    }
+    public override void Sync()
+    {
+        loading = true;
+        cbMeter.Checked = s.MeterOn;
+        bool[] v = { s.MDmg, s.MXp, s.MKamas, s.MLoot, s.MHeal, s.MArmor, s.MTaken, s.MSummon, s.MFoes, s.MSession };
+        for (int i = 0; i < 10; i++) m[i].Checked = v[i];
+        cbHide.Checked = s.MHideOut; cbClick.Checked = s.MClick; cbKeep.Checked = s.MKeep; cbSum.Checked = s.MSummary; cbCommon.Checked = s.MLootCommon; cbUses.Checked = s.MLootUses;
+        int oi = Array.IndexOf(Ops, s.MOpacity); op.Index = oi < 0 ? 1 : oi;
+        dur.Index = Math.Max(0, Array.IndexOf(Durs, s.MSumSecs));
+        loading = false;
+    }
+    void Save()
+    {
+        if (loading) return;
+        s.MeterOn = cbMeter.Checked;
+        s.MDmg = m[0].Checked; s.MXp = m[1].Checked; s.MKamas = m[2].Checked; s.MLoot = m[3].Checked; s.MHeal = m[4].Checked; s.MArmor = m[5].Checked; s.MTaken = m[6].Checked; s.MSummon = m[7].Checked; s.MFoes = m[8].Checked; s.MSession = m[9].Checked;
+        s.MHideOut = cbHide.Checked; s.MClick = cbClick.Checked; s.MKeep = cbKeep.Checked; s.MSummary = cbSum.Checked; s.MLootCommon = cbCommon.Checked; s.MLootUses = cbUses.Checked;
+        s.MOpacity = Ops[op.Index]; s.MSumSecs = Durs[dur.Index];
+        s.Save();
+        if (app != null) { app.ApplyMeter(); app.RefreshMeterStyle(); }
+    }
+}
+
+// Onglet Alertes et equipes : alertes, equipes enregistrees, mises a jour, partage.
+public class MoreTab : TabForm
+{
+    Settings s; WakfuFocusApp app; ListBox teams; CheckBox cbAlert, cbUpd, cbRare; Picker notif, rare; Label data; bool loading = true;
+    public MoreTab(Settings cur, WakfuFocusApp owner)
+    {
+        s = cur; app = owner; FormBorderStyle = FormBorderStyle.None; ClientSize = new Size(460, 584); Font = new Font("Segoe UI", 9.5f);
+        Font small = new Font("Segoe UI", 8.25f), secF = new Font("Segoe UI", 8.25f, FontStyle.Bold);
+        Func<string, int, Label> Sec = (t, y) => { Label l = new Label(); l.Text = t; l.SetBounds(28, y, 400, 18); return l; };
+        Label s1 = Sec("ALERTES", 24);
+        cbAlert = new CheckBox(); cbAlert.Text = "Son + notification : message privé ou échange reçu"; cbAlert.SetBounds(28, 46, 404, 24); cbAlert.CheckedChanged += delegate { Save(); };
+        Label ln = new Label(); ln.Text = "Notifications :"; ln.SetBounds(28, 116, 120, 22);
+        notif = new Picker(); notif.SetBounds(150, 111, 282, 30); notif.Items = new string[] { "en haut au centre de l'écran du jeu", "à côté du compteur", "notifications Windows" }; notif.Changed += delegate { Save(); };
+
+        Label s2 = Sec("ÉQUIPES", 170);
+        teams = new ListBox(); teams.SetBounds(28, 194, 260, 100); teams.BorderStyle = BorderStyle.None; teams.IntegralHeight = false;
+        NiceButton load = new NiceButton(); load.Kind = 1; load.Text = "Charger"; load.Glyph = ""; load.SetBounds(298, 194, 134, 30);
+        NiceButton save = new NiceButton(); save.Text = "Enregistrer…"; save.Glyph = ""; save.SetBounds(298, 229, 134, 30);
+        NiceButton del = new NiceButton(); del.Text = "Supprimer"; del.Glyph = ""; del.SetBounds(298, 264, 134, 30);
+        load.Click += delegate { int i = teams.SelectedIndex; if (i >= 0 && i < s.Teams.Count) app.LoadTeam(s.Teams[i]); };
+        save.Click += delegate { app.SaveTeam(); FillTeams(); };
+        del.Click += delegate { int i = teams.SelectedIndex; if (i >= 0 && i < s.Teams.Count) { s.Teams.RemoveAt(i); s.Save(); FillTeams(); } };
+        teams.DoubleClick += delegate { int i = teams.SelectedIndex; if (i >= 0 && i < s.Teams.Count) app.LoadTeam(s.Teams[i]); };
+        Label i2 = new Label(); i2.Text = "Une équipe garde les noms des persos, leurs touches et le rangement."; i2.SetBounds(28, 302, 404, 18); i2.ForeColor = Color.DimGray;
+
+        Label s3 = Sec("MISES À JOUR ET PARTAGE", 354);
+        NiceButton upd = new NiceButton(); upd.Text = "Chercher une mise à jour"; upd.Glyph = ""; upd.SetBounds(28, 378, 200, 34); upd.Click += delegate { app.CheckUpdate(true); };
+        NiceButton share = new NiceButton(); share.Text = "Partager le logiciel"; share.Glyph = ""; share.SetBounds(236, 378, 196, 34); share.Click += delegate { app.MakeShare(); };
+        cbUpd = new CheckBox(); cbUpd.Text = "Me prévenir quand une nouvelle version sort"; cbUpd.SetBounds(28, 420, 404, 24); cbUpd.CheckedChanged += delegate { Save(); };
+
+        Label s4 = Sec("DONN\u00c9ES DU JEU", 472);
+        cbRare = new CheckBox(); cbRare.Text = "Alerte drop rare \u00e0 partir de :"; cbRare.SetBounds(28, 74, 230, 24); cbRare.CheckedChanged += delegate { Save(); };
+        rare = new Picker(); rare.SetBounds(262, 70, 170, 30); rare.Items = new string[] { "Mythique", "L\u00e9gendaire", "Relique", "\u00c9pique" }; rare.Changed += delegate { Save(); };
+        data = new Label(); data.SetBounds(28, 498, 260, 20); data.ForeColor = Color.DimGray;
+        NiceButton dl = new NiceButton(); dl.Text = "Mettre \u00e0 jour"; dl.Glyph = "\uE896"; dl.SetBounds(298, 493, 134, 30);
+        dl.Click += delegate { data.Text = "Donn\u00e9es : t\u00e9l\u00e9chargement\u2026"; Thread t = new Thread(delegate () { GameData.Update(true); try { BeginInvoke(new MethodInvoker(delegate { data.Text = "Donn\u00e9es : " + GameData.Status; })); } catch { } }); t.IsBackground = true; t.Start(); };
+        Label cr = new Label(); cr.Text = "Raret\u00e9s, niveaux et recettes : donn\u00e9es officielles d'Ankama. " + GameData.Copyright; cr.SetBounds(28, 530, 404, 34); cr.ForeColor = Color.DimGray;
+        Controls.AddRange(new Control[] { s1, cbAlert, ln, notif, s2, load, save, del, i2, s3, upd, share, cbUpd, s4, cbRare, rare, data, dl, cr });
+        Theme.Apply(this, new Rectangle[] { new Rectangle(16, 12, 428, 140), new Rectangle(16, 158, 428, 176), new Rectangle(16, 340, 428, 112), new Rectangle(16, 458, 428, 116) });
+        Controls.Add(teams); teams.BackColor = Theme.Panel; teams.ForeColor = Theme.Text;
+        foreach (Label l in new Label[] { s1, s2, s3, s4 }) { l.ForeColor = Theme.Gold; l.Font = secF; }
+        i2.Font = small; data.Font = small; cr.Font = small;
+        Theme.Header(this, s4, "\uE7B8");
+        Theme.Header(this, s1, ""); Theme.Header(this, s2, ""); Theme.Header(this, s3, "");
+        Theme.Ico(this, cbRare, "\uE7B8", Color.FromArgb(255, 220, 80)); Theme.Ico(this, cbAlert, "", Theme.Accent); Theme.Ico(this, cbUpd, "", Theme.Accent);
+        WantH = ClientSize.Height;
+        Sync();
+    }
+    void FillTeams()
+    {
+        teams.Items.Clear();
+        foreach (string t in s.Teams) { string nm; try { nm = Encoding.UTF8.GetString(Convert.FromBase64String(t.Split('|')[0])); } catch { nm = "?"; } teams.Items.Add(nm); }
+        if (teams.Items.Count == 0) teams.Items.Add("(aucune : clique sur Enregistrer)");
+    }
+    public override void Sync()
+    {
+        loading = true;
+        cbAlert.Checked = s.MAlert; cbUpd.Checked = s.MUpdate; notif.Index = Math.Max(0, Math.Min(2, s.MNotif));
+        cbRare.Checked = s.MRare; rare.Index = s.MRareMin <= 3 ? 0 : s.MRareMin == 4 ? 1 : s.MRareMin == 5 ? 2 : 3;
+        data.Text = "Donn\u00e9es : " + GameData.Status;
+        FillTeams();
+        loading = false;
+    }
+    void Save()
+    {
+        if (loading) return;
+        s.MAlert = cbAlert.Checked; s.MUpdate = cbUpd.Checked; s.MNotif = notif.Index;
+        s.MRare = cbRare.Checked; s.MRareMin = new int[] { 3, 4, 5, 6 }[rare.Index]; s.Save();
+    }
+}
+
+public class AdvancedForm : TabForm
 {
     Settings s; WakfuFocusApp app;
     ComboBox[] names = new ComboBox[6]; NiceButton[] kb = new NiceButton[6]; Shortcut[] keys = new Shortcut[6];
@@ -1344,7 +1931,7 @@ public class AdvancedForm : Form
     public AdvancedForm(Settings cur, Icon icon, WakfuFocusApp owner)
     {
         s = cur; app = owner; mode = Math.Max(0, Math.Min(2, s.ArrangeMode));
-        Text = "WakfuFocus - Plus d'options"; Icon = icon;
+        Text = "WakfuFocus - Persos, fen\u00eatres, compteur"; Icon = icon;
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(460, 848);
         Font = new Font("Segoe UI", 9.5f); ShowInTaskbar = false;
@@ -1354,7 +1941,7 @@ public class AdvancedForm : Form
         cbChar = new CheckBox(); cbChar.Text = "Activer les touches par perso"; cbChar.Checked = s.CharKeys; cbChar.SetBounds(28, 46, 404, 24);
         Label i1 = new Label(); i1.Text = "Mets le nom exact du perso (celui du titre de sa fenêtre). Les héros d'une même fenêtre sont reconnus après un premier combat."; i1.SetBounds(28, 72, 404, 34); i1.ForeColor = Color.DimGray;
         all.AddRange(new Control[] { s1, cbChar, i1 });
-        List<string> known = app.KnownChars();
+        List<string> known = app != null ? app.KnownChars() : new List<string>();
         for (int i = 0; i < 6; i++)
         {
             int y = 112 + i * 38;
@@ -1370,7 +1957,7 @@ public class AdvancedForm : Form
 
         Label s2 = new Label(); s2.Text = "RANGEMENT DES FENÊTRES"; s2.SetBounds(28, 400, 400, 18);
         modeB = new NiceButton(); modeB.SetBounds(28, 424, 214, 36); modeB.Text = Modes[mode];
-        modeB.Click += delegate { mode = (mode + 1) % 3; modeB.Text = Modes[mode]; };
+        modeB.Click += delegate { mode = (mode + 1) % 3; modeB.Text = Modes[mode]; Apply(); };
         NiceButton now = new NiceButton(); now.Kind = 1; now.Text = "Ranger maintenant"; now.SetBounds(250, 424, 182, 36);
         now.Click += delegate { s.ArrangeMode = mode; app.ArrangeWindows(); };
         cbAuto = new CheckBox(); cbAuto.Text = "Ranger tout seul quand une fenêtre Wakfu s'ouvre"; cbAuto.Checked = s.ArrangeAuto; cbAuto.SetBounds(28, 468, 404, 24);
@@ -1386,10 +1973,10 @@ public class AdvancedForm : Form
         mArmor = CB("Armure donnée", s.MArmor, 28, 632); mTaken = CB("Dégâts reçus", s.MTaken, 236, 632);
         mFoes = CB("Ennemis", s.MFoes, 28, 656); mSession = CB("Total de la session", s.MSession, 236, 656);
         mKeep = CB("Garder après fermeture", s.MKeep, 28, 680); mKamas = CB("Kamas gagnés", s.MKamas, 236, 680); mLoot = CB("Butin ramassé", s.MLoot, 28, 704); mDmg = CB("Dégâts par perso", s.MDmg, 236, 580);
-        NiceButton resetB = new NiceButton(); resetB.Text = "Remettre à zéro (dégâts, XP, kamas)"; resetB.SetBounds(28, 734, 290, 32); resetB.Click += delegate { app.ResetMeter(); };
+        NiceButton resetB = new NiceButton(); resetB.Text = "Remettre à zéro (dégâts, XP, kamas)"; resetB.SetBounds(28, 734, 262, 32); NiceButton extB = new NiceButton(); extB.Kind = 2; extB.Text = "Combats, \u00e9quipes\u2026"; extB.SetBounds(296, 734, 136, 32); extB.Click += delegate { app.OpenExtras(); }; resetB.Click += delegate { app.ResetMeter(); };
         Label i3 = new Label(); i3.Text = "Sur le compteur : glisser = déplacer · clic sur un perso = détail · clic droit = réglages."; i3.SetBounds(28, 770, 404, 20); i3.ForeColor = Color.DimGray;
         NiceButton shareB = new NiceButton(); shareB.Text = "Partager le logiciel"; shareB.SetBounds(16, 798, 170, 38); shareB.Click += delegate { app.MakeShare(); };
-        all.AddRange(new Control[] { h1, s2, modeB, now, cbAuto, i2, s3m, cbMeter, mXp, mHeal, mArmor, mTaken, mFoes, mSession, mKeep, mKamas, mDmg, mLoot, resetB, i3, shareB, ok, close });
+        all.AddRange(new Control[] { h1, s2, modeB, now, cbAuto, i2, s3m, cbMeter, mXp, mHeal, mArmor, mTaken, mFoes, mSession, mKeep, mKamas, mDmg, mLoot, resetB, extB, i3, shareB, ok, close });
         Controls.AddRange(all.ToArray());
         foreach (Control c in Controls) c.MouseDown += OnAnyMouseDown;
         MouseDown += OnAnyMouseDown;
@@ -1403,10 +1990,24 @@ public class AdvancedForm : Form
         for (int i = 0; i < 6; i++) { Theme.Ico(this, names[i], "", Theme.Muted); kb[i].Glyph = ""; }
         modeB.Glyph = "\uE8AB"; now.Glyph = "\uE80A"; resetB.Glyph = "\uE72C"; shareB.Glyph = "\uE72D"; ok.Glyph = "\uE74E"; close.Glyph = "\uE711";
         foreach (Label l in new Label[] { i1, h1, i2, i3 }) l.Font = small;
+        cbChar.CheckedChanged += delegate { Apply(); }; cbAuto.CheckedChanged += delegate { Apply(); };
+        for (int i = 0; i < 6; i++) { names[i].Leave += delegate { Apply(); }; names[i].SelectedIndexChanged += delegate { BeginInvoke(new MethodInvoker(Apply)); }; }
+        Snapshot(new Rectangle[] { new Rectangle(16, 12, 428, 372), new Rectangle(16, 390, 428, 150) });
+        Collapse(552, 848);
+        loading = false;
+    }
+    bool loading = true;
+    public override void CancelCapture() { EndCap(); Apply(); }
+    public override void Sync()
+    {
+        loading = true;
+        cbChar.Checked = s.CharKeys; cbAuto.Checked = s.ArrangeAuto; mode = Math.Max(0, Math.Min(2, s.ArrangeMode)); modeB.Text = Modes[mode];
+        for (int i = 0; i < 6; i++) { names[i].Text = s.CharName[i] ?? ""; keys[i] = s.CharKey[i] == null ? null : Shortcut.Parse(s.CharKey[i].Serialize()); kb[i].Text = KeyText(keys[i]); }
+        loading = false;
     }
 
-    void StartCap(int i) { EndCap(); cap = i; kb[i].Text = "Appuie…"; app.SetCapture(true); ActiveControl = null; Focus(); }
-    void EndCap() { if (cap < 0) return; int c = cap; cap = -1; kb[c].Text = KeyText(keys[c]); app.SetCapture(false); }
+    void StartCap(int i) { EndCap(); cap = i; kb[i].Text = "Appuie…"; app.SetCapture(true, b => OnAnyMouseDown(this, new MouseEventArgs(b == 1 ? MouseButtons.XButton1 : MouseButtons.XButton2, 1, 0, 0, 0))); ActiveControl = null; Focus(); }
+    void EndCap() { if (cap < 0) return; int c = cap; cap = -1; kb[c].Text = KeyText(keys[c]); app.SetCapture(false); Apply(); }
     protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); EndCap(); }
     protected override void OnFormClosing(FormClosingEventArgs e) { EndCap(); base.OnFormClosing(e); }
 
@@ -1435,10 +2036,14 @@ public class AdvancedForm : Form
 
     void Apply()
     {
+        if (loading) return;
+        bool same = s.CharKeys == cbChar.Checked && s.ArrangeMode == mode && s.ArrangeAuto == cbAuto.Checked;
+        for (int i = 0; i < 6; i++) if ((s.CharName[i] ?? "") != names[i].Text.Trim() || (s.CharKey[i] == null ? "" : s.CharKey[i].Serialize()) != (keys[i] == null ? "" : keys[i].Serialize())) same = false;
+        if (same) return;
         s.CharKeys = cbChar.Checked;
         for (int i = 0; i < 6; i++) { s.CharName[i] = names[i].Text.Trim(); s.CharKey[i] = keys[i]; }
-        s.ArrangeMode = mode; s.ArrangeAuto = cbAuto.Checked; s.MeterOn = cbMeter.Checked; s.MXp = mXp.Checked; s.MHeal = mHeal.Checked; s.MArmor = mArmor.Checked; s.MTaken = mTaken.Checked; s.MFoes = mFoes.Checked; s.MSession = mSession.Checked; s.MKeep = mKeep.Checked; s.MKamas = mKamas.Checked; s.MDmg = mDmg.Checked; s.MLoot = mLoot.Checked;
-        s.Save(); app.AfterApply(); app.ApplyMeter();
+        s.ArrangeMode = mode; s.ArrangeAuto = cbAuto.Checked;
+        s.Save(); if (app != null) app.AfterApply();
     }
 }
 
@@ -1487,7 +2092,7 @@ public class HelpCard : Control
     }
 }
 
-public class SettingsForm : Form
+public class SettingsForm : TabForm
 {
     Settings s;
     Shortcut pending;
@@ -1557,14 +2162,14 @@ public class SettingsForm : Form
         cbOnly = new CheckBox(); cbOnly.Text = "Raccourcis actifs seulement quand Wakfu est au premier plan"; cbOnly.Checked = s.OnlyInWakfu; cbOnly.SetBounds(28, 622, 404, 24);
         cbStartup = new CheckBox(); cbStartup.Text = "Lancer WakfuFocus au d\u00e9marrage de Windows"; cbStartup.Checked = Settings.GetStartup(); cbStartup.SetBounds(28, 646, 404, 24);
 
-        NiceButton advB = new NiceButton(); advB.Text = "Plus d'options : touches par perso, rangement\u2026"; advB.SetBounds(28, 676, 404, 34); advB.Click += delegate { app.OpenAdvanced(); };
+        NiceButton advB = new NiceButton(); advB.Text = "Persos, fen\u00eatres, compteur"; advB.SetBounds(28, 676, 200, 34); advB.Click += delegate { app.OpenAdvanced(); };
+        NiceButton extB2 = new NiceButton(); extB2.Text = "Combats, \u00e9quipes, alertes"; extB2.SetBounds(232, 676, 200, 34); extB2.Click += delegate { app.OpenExtras(); };
         NiceButton helpB = new NiceButton(); helpB.Kind = 2; helpB.Text = "?  Aide"; helpB.SetBounds(16, 732, 92, 38); helpB.Click += delegate { ShowHelp(); };
        
         NiceButton ok = new NiceButton(); ok.Kind = 1; ok.Text = "Enregistrer"; ok.SetBounds(220, 732, 122, 38); ok.Click += delegate { Apply(); app.AfterApply(); };
         NiceButton cancel = new NiceButton(); cancel.Text = "R\u00e9duire"; cancel.SetBounds(348, 732, 96, 38); cancel.Click += delegate { WindowState = FormWindowState.Minimized; };
-        all.AddRange(new Control[] { calib, pretB, li, pbTour, pbPret, s3, cbDirect, cbOnly, cbStartup, advB, helpB, ok, cancel });
+        all.AddRange(new Control[] { calib, pretB, li, pbTour, pbPret, s3, cbDirect, cbOnly, cbStartup, advB, extB2, helpB, ok, cancel });
         Controls.AddRange(all.ToArray());
-        AcceptButton = ok; CancelButton = cancel;
 
         foreach (Control c in Controls) c.MouseDown += OnAnyMouseDown;
         MouseDown += OnAnyMouseDown;
@@ -1577,14 +2182,27 @@ public class SettingsForm : Form
         foreach (Control c in cl) for (int i = 1; i <= 3; i++) if (c is Label && c.Text == names[i]) Theme.Ico(this, c, lg[i], Theme.Accent);
         Theme.Ico(this, cbDirect, "", Theme.Accent); Theme.Ico(this, cbOnly, "", Theme.Accent); Theme.Ico(this, cbStartup, "", Theme.Accent);
         for (int i = 1; i <= 3; i++) keyBtns[i].Text = keyBtns[i].Text;
-        ((NiceButton)changeBtn).Glyph = "\uE765"; modeB.Glyph = "\uE8AB"; calib.Glyph = "\uE7A8"; pretB.Glyph = "\uE73E"; advB.Glyph = "\uE713"; helpB.Glyph = "\uE897"; helpB.Text = "Aide"; ok.Glyph = "\uE74E"; cancel.Glyph = "\uE921";
+        ((NiceButton)changeBtn).Glyph = "\uE765"; modeB.Glyph = "\uE8AB"; calib.Glyph = "\uE7A8"; pretB.Glyph = "\uE73E"; advB.Glyph = "\uE713"; extB2.Glyph = "\uE9D9"; helpB.Glyph = "\uE897"; helpB.Text = "Aide"; ok.Glyph = "\uE74E"; cancel.Glyph = "\uE921";
         title.Font = new Font("Segoe UI Semibold", 15f); sub.Font = small; hint.Font = small; modeInfo.Font = small; li.Font = small;
         TopMost = false;
+        EventHandler chg = delegate { if (ready) { Apply(); if (app != null) app.AfterApply(); } };
+        cbDirect.CheckedChanged += chg; cbOnly.CheckedChanged += chg; cbStartup.CheckedChanged += chg;
+        Snapshot(new Rectangle[] { new Rectangle(16, 68, 428, 112), new Rectangle(16, 186, 428, 374), new Rectangle(16, 566, 428, 156) });
         RefreshState();
+        ready = true;
     }
+    bool ready; int shownMode = -2;
+    // En mode "titre", tout ce qui sert a calibrer l'image est inutile : on le cache.
+    void Relayout()
+    {
+        int m = s.DetectMode == 0 ? 0 : 1; if (m == shownMode) return; shownMode = m;
+        if (m == 0) Collapse(0, 56, 300, 376, 420, 562, 672, 716, 726, 780); else Collapse(0, 56, 672, 716, 726, 780);
+    }
+    public override void Sync() { RefreshState(); }
+    public override void CancelCapture() { if (cap >= 0) EndCapture(); }
 
     // Les images de l'icone sont en PNG : on lit directement la plus grande.
-    static Image LogoFromIco()
+    public static Image LogoFromIco()
     {
         try
         {
@@ -1621,7 +2239,7 @@ public class SettingsForm : Form
         catch { }
     }
 
-    void ShowHelp() { using (Form h = BuildHelp(Icon, Font)) h.ShowDialog(this); }
+    void ShowHelp() { using (Form h = BuildHelp(Icon, Font)) h.ShowDialog(FindForm()); }
     public static Form BuildHelp(Icon ic, Font fnt)
     {
         {
@@ -1638,6 +2256,13 @@ public class SettingsForm : Form
             FlowLayoutPanel fl = new FlowLayoutPanel(); fl.SetBounds(16, 76, 594, 644); fl.FlowDirection = FlowDirection.TopDown; fl.WrapContents = false; fl.AutoScroll = true; fl.BackColor = Theme.Bg;
             Color cy = Theme.Accent, pk = Theme.Gold, gr = Color.FromArgb(120, 230, 150), or = Color.FromArgb(255, 190, 90), vi = Color.FromArgb(190, 165, 255);
             HelpCard[] cards = {
+                new HelpCard("\uE8A5", pk, "Où trouver quoi",
+                    "Tout est dans la fenêtre Réglages, en 4 onglets. Chaque changement s'applique tout de suite : il n'y a rien à enregistrer.",
+                    "Bascule : la touche « fenêtre suivante », la détection du tour et les options générales.",
+                    "Persos et fenêtres : une touche par perso et le rangement des fenêtres.",
+                    "Compteur : ce qu'il affiche (dégâts, XP, kamas, butin…), son comportement et le résumé de fin de combat.",
+                    "Alertes et équipes : les alertes, les équipes enregistrées, les mises à jour et le partage.",
+                    "Clic droit sur l'icône près de l'horloge ou sur le compteur : les raccourcis rapides."),
                 new HelpCard("", cy, "À quoi ça sert",
                     "WakfuFocus met au premier plan la fenêtre Wakfu du perso qui doit jouer.",
                     "Il ne joue jamais à ta place : il n'envoie aucun clic ni aucune touche au jeu, il change seulement la fenêtre active, comme Alt+Tab."),
@@ -1657,18 +2282,23 @@ public class SettingsForm : Form
                     "Une petite fenêtre par-dessus le jeu. Elle lit le journal de combat du jeu (client en français) et compte juste même avec deux clients ouverts.",
                     "Glisser = déplacer  ·  clic sur un perso = détail par sort  ·  clic droit = réglages.",
                     "Couleurs : orange = dégâts, violet = part des invocations, vert = soins, jaune = armure, rouge = dégâts reçus, doré = XP par heure.",
+                    "Il compte aussi les kamas gagnés (et par heure) et le butin ramassé.",
                     "Le jeu n'écrit pas qui frappe : l'auteur est déduit (dernier sort lancé, poisons, invocations). C'est très fiable pour les sorts directs, approximatif pour certains effets."),
-                new HelpCard("", vi, "Plus d'options",
+                new HelpCard("", vi, "Persos et fenêtres",
                     "Touche par perso : une touche qui ouvre directement la fenêtre d'un perso choisi (jusqu'à 6).",
                     "Rangement des fenêtres : empilées en plein écran, côte à côte, ou une par écran.",
-                    "Partager le logiciel : crée WakfuFocus-partage.zip sur ton Bureau, à envoyer à un ami.",
                     "Tout est désactivé par défaut."),
+                new HelpCard("\uE9D9", gr, "Combats, alertes et équipes",
+                    "Résumé de fin de combat : dégâts de l'équipe, XP, kamas et butin du combat. Tu choisis combien de temps il reste affiché.",
+                    "Équipes : enregistre tes noms de persos, leurs touches et le rangement sous un nom, puis recharge-les en un clic.",
+                    "Alertes : un son quand un message privé ou une proposition d'échange arrive.",
+                    "Historique : les 50 derniers combats et tes records.",
+                    "Partager le logiciel : crée WakfuFocus-partage.zip sur ton Bureau, à envoyer à un ami."),
                 new HelpCard("", gr, "Les cases à cocher",
                     "Raccourcis actifs seulement quand Wakfu est au premier plan : décoche-la pour que tes touches marchent partout.",
                     "Lancer au démarrage de Windows : le logiciel démarre tout seul."),
                 new HelpCard("", cy, "La fenêtre",
-                    "Réduire : la range dans la barre des tâches.",
-                    "La croix : la cache. WakfuFocus continue près de l'horloge : double-clic sur son icône pour rouvrir, clic droit puis Quitter pour l'arrêter.")
+                    "Fermer ou la croix : la cache. WakfuFocus continue près de l'horloge : double-clic sur son icône pour rouvrir, clic droit puis Quitter pour l'arrêter.")
             };
             foreach (HelpCard c in cards) { c.Fit(fl.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4); fl.Controls.Add(c); }
             h.Controls.Add(fl);
@@ -1688,13 +2318,7 @@ public class SettingsForm : Form
         string[] md = { "Sans réglage : bascule quand le titre d'une fenêtre Wakfu passe au nom d'un autre perso.", "Compare l'image du bouton « Fin du tour ». À calibrer une fois, pendant ton tour.", "Les deux ensemble : le titre d'abord, l'image calibrée en secours." };
         modeB.Text = mn[m]; modeInfo.Text = md[m];
 LoadPic(pbTour, "tour.png"); LoadPic(pbPret, "pret.png");
-    }
-
-    // La croix cache la fenetre (le logiciel continue pres de l'horloge).
-    protected override void OnFormClosing(FormClosingEventArgs e)
-    {
-        if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
-        base.OnFormClosing(e);
+        Relayout();
     }
 
     protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (cap >= 0) EndCapture(); }
@@ -1703,7 +2327,7 @@ LoadPic(pbTour, "tour.png"); LoadPic(pbPret, "pret.png");
     void StartCapture(int target)
     {
         EndCapture();
-        cap = target; app.SetCapture(true);
+        cap = target; app.SetCapture(true, b => OnAnyMouseDown(this, new MouseEventArgs(b == 1 ? MouseButtons.XButton1 : MouseButtons.XButton2, 1, 0, 0, 0)));
         if (target == 0) { keyBox.Text = "Appuie sur une touche ou un bouton de souris…"; changeBtn.Enabled = false; }
         else keyBtns[target].Text = "Appuie…";
         hint.Text = "Échap pour annuler.";
@@ -1887,7 +2511,7 @@ public class WakfuFocusApp : Form
     NotifyIcon tray;
     ToolStripMenuItem toggleItem;
     ToolStripMenuItem detectItem;
-    SettingsForm settingsForm;
+    HubForm hub;
     IntPtr lastWakfu = IntPtr.Zero;
     Thread detectThread;
     volatile bool running = true;
@@ -1911,41 +2535,26 @@ public class WakfuFocusApp : Form
         tray.Icon = appIcon;
         tray.Visible = true;
         ContextMenuStrip menu = new ContextMenuStrip();
-        menu.Items.Add(new ToolStripMenuItem("Réglages…", null, delegate { OpenSettings(); }));
+        menu.Items.Add(new ToolStripMenuItem("Ouvrir les r\u00e9glages\u2026", null, delegate { OpenSettings(); }));
         toggleItem = new ToolStripMenuItem("", null, delegate { ToggleAuto(); });
-        menu.Items.Add(toggleItem);
+        menu.Items.Add(toggleItem); toggleItem.Visible = false;
         detectItem = new ToolStripMenuItem("", null, delegate { ToggleDetect(); });
         menu.Items.Add(detectItem);
-        menu.Items.Add(new ToolStripMenuItem("Calibrer la détection du tour… ", null, delegate { StartCalibration(); }));
-        menu.Items.Add(new ToolStripMenuItem("Enregistrer l'état « Prêt » (placement) ", null, delegate { LearnPret(); }));
-        menu.Items.Add(new ToolStripMenuItem("Afficher / masquer le compteur de d\u00e9g\u00e2ts", null, delegate { SetMeter(!settings.MeterOn); }));
-        menu.Items.Add(new ToolStripMenuItem("Ranger les fen\u00eatres Wakfu", null, delegate { ArrangeWindows(); }));
-        menu.Items.Add(new ToolStripMenuItem("Plus d'options\u2026", null, delegate { OpenAdvanced(); }));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Afficher / masquer le compteur", null, delegate { SetMeter(!settings.MeterOn); }));
         menu.Items.Add(new ToolStripMenuItem("Historique des combats\u2026", null, delegate { OpenHistory(); }));
-        teamsItem = new ToolStripMenuItem("\u00c9quipes"); menu.Items.Add(teamsItem);
-        ToolStripMenuItem cmp = new ToolStripMenuItem("Compteur"); menu.Items.Add(cmp);
-        ToolStripMenuItem clickIt = new ToolStripMenuItem("Laisser passer les clics", null, delegate { settings.MClick = !settings.MClick; settings.Save(); if (meterForm != null && !meterForm.IsDisposed) meterForm.ApplyStyle(); });
-        cmp.DropDownItems.Add(clickIt);
-        ToolStripMenuItem opIt = new ToolStripMenuItem("Opacit\u00e9"); cmp.DropDownItems.Add(opIt);
-        foreach (int op in new int[] { 100, 90, 75, 60, 45 }) { int o = op; ToolStripMenuItem it = new ToolStripMenuItem(o + " %", null, delegate { settings.MOpacity = o; settings.Save(); if (meterForm != null && !meterForm.IsDisposed) meterForm.ApplyStyle(); }); it.Tag = o; opIt.DropDownItems.Add(it); }
-        ToolStripMenuItem sumIt = new ToolStripMenuItem("R\u00e9sum\u00e9 \u00e0 la fin des combats", null, delegate { settings.MSummary = !settings.MSummary; settings.Save(); });
-        ToolStripMenuItem hideIt = new ToolStripMenuItem("Cacher hors combat (sauf kamas et butin)", null, delegate { settings.MHideOut = !settings.MHideOut; settings.Save(); });
-        cmp.DropDownItems.Add(sumIt); cmp.DropDownItems.Add(hideIt);
-        ToolStripMenuItem alertIt = new ToolStripMenuItem("Alerte message priv\u00e9 / \u00e9change", null, delegate { settings.MAlert = !settings.MAlert; settings.Save(); });
-        menu.Items.Add(alertIt);
-        updItem = new ToolStripMenuItem("Rechercher une mise \u00e0 jour", null, delegate { CheckUpdate(true); }); menu.Items.Add(updItem);
-        menu.Opening += delegate
-        {
-            clickIt.Checked = settings.MClick; sumIt.Checked = settings.MSummary; hideIt.Checked = settings.MHideOut; alertIt.Checked = settings.MAlert;
-            foreach (ToolStripMenuItem it in opIt.DropDownItems) it.Checked = (int)it.Tag == settings.MOpacity;
-            BuildTeams();
-        };
+        menu.Items.Add(new ToolStripMenuItem("Ranger les fen\u00eatres Wakfu", null, delegate { ArrangeWindows(); }));
+        ToolStripMenuItem clickIt = new ToolStripMenuItem("R\u00e9activer les clics sur le compteur", null, delegate { settings.MClick = false; settings.Save(); RefreshMeterStyle(); });
+        menu.Items.Add(clickIt);
+        updItem = new ToolStripMenuItem("Mise \u00e0 jour disponible", null, delegate { try { Process.Start(RepoUrl + "/releases/latest"); } catch { } }); updItem.Visible = false; menu.Items.Add(updItem);
+        teamsItem = new ToolStripMenuItem("\u00c9quipes");
+        menu.Opening += delegate { clickIt.Visible = settings.MClick; };
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(new ToolStripMenuItem("Quitter", null, delegate { Quit(); }));
         Theme.Menu(menu); tray.ContextMenuStrip = menu;
         tray.DoubleClick += delegate { OpenSettings(); };
         tray.BalloonTipClicked += delegate { if (balloonUrl != null) { try { Process.Start(balloonUrl); } catch { } balloonUrl = null; } };
-        Thread ut = new Thread(delegate () { Thread.Sleep(8000); CheckUpdate(false); }); ut.IsBackground = true; ut.Start();
+        Thread ut = new Thread(delegate () { GameData.LoadLocal(); Thread.Sleep(8000); CheckUpdate(false); GameData.Update(false); }); ut.IsBackground = true; ut.Start();
         UpdateTray();
     }
 
@@ -1973,9 +2582,9 @@ public class WakfuFocusApp : Form
         if (!startup) BeginInvoke(new MethodInvoker(OpenSettings));
         BeginInvoke(new MethodInvoker(ApplyMeter));
 
-        tray.ShowBalloonTip(4000, "WakfuFocus",
+        if (!settings.SeenIntro) { settings.SeenIntro = true; settings.Save(); Notify(4000, "WakfuFocus",
             "Actif. " + settings.Next + " = fenêtre suivante. Double-clic sur l'icône pour les réglages.",
-            ToolTipIcon.Info);
+            ToolTipIcon.Info); }
     }
 
     protected override void WndProc(ref Message m)
@@ -1991,12 +2600,7 @@ public class WakfuFocusApp : Form
         }
         else if (shellMsg != 0 && m.Msg == (int)shellMsg)
         {
-            if (settings.AutoFocus && !paused && (m.WParam.ToInt64() & 0xFFFF) == HSHELL_FLASH)
-            {
-                IntPtr h = m.LParam;
-                if (IsWakfu(h) && h != GetForegroundWindow())
-                    ActivateWindow(h);
-            }
+            // (L'ancien "auto-focus sur clignotement" a ete retire : Wakfu ne clignote pas en debut de tour.)
         }
         base.WndProc(ref m);
     }
@@ -2012,7 +2616,6 @@ public class WakfuFocusApp : Form
     Dictionary<string, IntPtr> charWin = new Dictionary<string, IntPtr>();
     List<IntPtr> knownWins = new List<IntPtr>();
     DateTime arrangeAt = DateTime.MaxValue;
-    AdvancedForm advForm;
     [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
 
     static string CharOf(IntPtr h)
@@ -2054,7 +2657,7 @@ public class WakfuFocusApp : Form
             foreach (KeyValuePair<string, IntPtr> kv in charWin)
                 if (string.Equals(kv.Key, nm, StringComparison.CurrentCultureIgnoreCase) && IsWakfu(kv.Value)) target = kv.Value;
         if (target != IntPtr.Zero) ActivateWindow(target);
-        else tray.ShowBalloonTip(2000, "WakfuFocus", "Fenêtre de « " + nm + " » pas encore trouvée.", ToolTipIcon.Info);
+        else Notify(2000, "WakfuFocus", "Fenêtre de « " + nm + " » pas encore trouvée.", ToolTipIcon.Info);
     }
 
     public void ArrangeWindows()
@@ -2103,9 +2706,24 @@ public class WakfuFocusApp : Form
     }
 
     // ---- Version, mises a jour, historique, equipes, alertes
-    public const string AppVersion = "1.1";
+    public const string AppVersion = "1.2";
     const string RepoUrl = "https://github.com/Dix-pneu/WakfuFocus";
     ToolStripMenuItem updItem, teamsItem; string balloonUrl; HistoryForm histForm;
+
+    public void OpenHub(int tab)
+    {
+        if (hub == null || hub.IsDisposed) hub = new HubForm(settings, appIcon, this);
+        hub.ShowTab(tab); hub.Show();
+        if (hub.WindowState == FormWindowState.Minimized) hub.WindowState = FormWindowState.Normal;
+        hub.Activate();
+    }
+    public void OpenMeterSettings() { OpenHub(2); }
+    public void OpenExtras()
+    {
+        OpenHub(3);
+    }
+    public void OpenSettingsPublic() { OpenSettings(); }
+    public void RefreshMeterStyle() { if (meterForm != null && !meterForm.IsDisposed) meterForm.ApplyStyle(); }
 
     public void OpenHistory()
     {
@@ -2117,7 +2735,7 @@ public class WakfuFocusApp : Form
     static bool Newer(string a, string b) { int[] x = Ver(a), y = Ver(b); for (int i = 0; i < 3; i++) if (x[i] != y[i]) return x[i] > y[i]; return false; }
 
     // Demande a GitHub la derniere version publiee (une fois par jour au maximum, sauf demande manuelle).
-    void CheckUpdate(bool manual)
+    public void CheckUpdate(bool manual)
     {
         if (!manual && (!settings.MUpdate || settings.UpdLast == DateTime.Now.ToString("yyyy-MM-dd"))) return;
         Thread th = new Thread(delegate ()
@@ -2140,11 +2758,10 @@ public class WakfuFocusApp : Form
                 settings.UpdLast = DateTime.Now.ToString("yyyy-MM-dd"); settings.Save();
                 if (tag != null && Newer(tag, AppVersion))
                 {
-                    updItem.Text = "Mettre \u00e0 jour : version " + tag + " disponible"; balloonUrl = RepoUrl + "/releases/latest";
-                    updItem.Click += delegate { try { Process.Start(RepoUrl + "/releases/latest"); } catch { } };
-                    tray.ShowBalloonTip(8000, "WakfuFocus " + tag + " disponible", "Clique ici pour t\u00e9l\u00e9charger la nouvelle version.", ToolTipIcon.Info);
+                    updItem.Text = "Mettre \u00e0 jour : version " + tag + " disponible"; updItem.Visible = true; balloonUrl = RepoUrl + "/releases/latest";
+                    Notify(8000, "WakfuFocus " + tag + " disponible", "Clique ici pour t\u00e9l\u00e9charger la nouvelle version.", ToolTipIcon.Info);
                 }
-                else if (manual) tray.ShowBalloonTip(3000, "WakfuFocus", tag == null ? "Impossible de joindre GitHub pour le moment." : "Tu as d\u00e9j\u00e0 la derni\u00e8re version (" + AppVersion + ").", ToolTipIcon.Info);
+                else if (manual) Notify(3000, "WakfuFocus", tag == null ? "Impossible de joindre GitHub pour le moment." : "Tu as d\u00e9j\u00e0 la derni\u00e8re version (" + AppVersion + ").", ToolTipIcon.Info);
             }));
         });
         th.IsBackground = true; th.Start();
@@ -2168,7 +2785,7 @@ public class WakfuFocusApp : Form
         }
     }
 
-    void SaveTeam()
+    public void SaveTeam()
     {
         string nm = Prompt("Nom de l'\u00e9quipe (ex. : Donjons, Farm, Team 2) :", "\u00c9quipe " + (settings.Teams.Count + 1));
         if (string.IsNullOrEmpty(nm)) return;
@@ -2177,10 +2794,10 @@ public class WakfuFocusApp : Form
         string b64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(nm));
         settings.Teams.RemoveAll(delegate (string t) { return t.StartsWith(b64 + "|"); });
         settings.Teams.Add(b.ToString()); settings.Save();
-        tray.ShowBalloonTip(2000, "WakfuFocus", "\u00c9quipe \u00ab " + nm + " \u00bb enregistr\u00e9e.", ToolTipIcon.Info);
+        Notify(2000, "WakfuFocus", "\u00c9quipe \u00ab " + nm + " \u00bb enregistr\u00e9e.", ToolTipIcon.Info);
     }
 
-    void LoadTeam(string t)
+    public void LoadTeam(string t)
     {
         try
         {
@@ -2194,10 +2811,10 @@ public class WakfuFocusApp : Form
                 settings.CharKey[i] = q.Length > 1 && q[1].Length > 0 ? Shortcut.Parse(q[1]) : null;
             }
             settings.CharKeys = true; settings.Save();
-            UnregisterGameHotkeys(); hotkeysOn = false;
-            tray.ShowBalloonTip(2000, "WakfuFocus", "\u00c9quipe \u00ab " + nm + " \u00bb charg\u00e9e.", ToolTipIcon.Info);
+            UnregisterGameHotkeys(); hotkeysOn = false; if (hub != null && !hub.IsDisposed) hub.SyncAll();
+            Notify(2000, "WakfuFocus", "\u00c9quipe \u00ab " + nm + " \u00bb charg\u00e9e.", ToolTipIcon.Info);
         }
-        catch { tray.ShowBalloonTip(2000, "WakfuFocus", "Impossible de charger cette \u00e9quipe.", ToolTipIcon.Warning); }
+        catch { Notify(2000, "WakfuFocus", "Impossible de charger cette \u00e9quipe.", ToolTipIcon.Warning); }
     }
 
     static string Prompt(string label, string def)
@@ -2212,25 +2829,60 @@ public class WakfuFocusApp : Form
         return f.ShowDialog() == DialogResult.OK ? tb.Text.Trim() : null;
     }
 
+    ToastForm toast;
+    public void Notify(int ms, string title, string text, ToolTipIcon icon)
+    {
+        if (settings == null || settings.MNotif == 2 || tray == null) { if (tray != null) tray.ShowBalloonTip(ms, title, text, icon); return; }
+        try
+        {
+            if (toast != null && !toast.IsDisposed) toast.Close();
+            Color c = icon == ToolTipIcon.Warning ? Color.FromArgb(255, 125, 125) : title.Contains("disponible") ? Color.FromArgb(120, 230, 150) : Theme.Gold;
+            toast = new ToastForm(title, text, c, Math.Max(ms, 3000)); toast.Url = balloonUrl; balloonUrl = null;
+            Rectangle wa; Point pos;
+            if (settings.MNotif == 1 && meterForm != null && !meterForm.IsDisposed && meterForm.Visible)
+            {
+                wa = Screen.FromControl(meterForm).WorkingArea;
+                int y = meterForm.Top - toast.Height - 6; if (y < wa.Top) y = meterForm.Bottom + 6;
+                pos = new Point(Math.Min(Math.Max(wa.Left, meterForm.Left), wa.Right - toast.Width), y);
+            }
+            else
+            {
+                IntPtr h = GetForegroundWindow(); if (!IsWakfu(h)) h = lastWakfu;
+                Screen sc = h != IntPtr.Zero ? Screen.FromHandle(h) : Screen.PrimaryScreen; wa = sc.WorkingArea;
+                pos = new Point(wa.Left + (wa.Width - toast.Width) / 2, wa.Top + 60);
+            }
+            toast.Location = pos; toast.Show();
+        }
+        catch { try { tray.ShowBalloonTip(ms, title, text, icon); } catch { } }
+    }
+
     void PumpAlerts()
     {
         if (meter == null) return;
         List<string> a = meter.TakeAlerts();
+        meter.RareMin = settings.MRareMin;
+        List<string> rare = a.FindAll(x => x.StartsWith("\u0001")); a.RemoveAll(x => x.StartsWith("\u0001"));
+        if (rare.Count > 0 && settings.MRare)
+        {
+            System.Media.SystemSounds.Exclamation.Play();
+            string[] q = rare[rare.Count - 1].Substring(1).Split('\u0002');
+            Notify(8000, "Drop rare : " + q[0], q.Length > 1 ? q[1] : "", ToolTipIcon.Info);
+        }
         if (a.Count == 0 || !settings.MAlert) return;
         System.Media.SystemSounds.Asterisk.Play();
         string t = a[a.Count - 1]; if (t.Length > 200) t = t.Substring(0, 200) + "\u2026";
-        tray.ShowBalloonTip(5000, "WakfuFocus", t, ToolTipIcon.Info);
+        Notify(5000, "WakfuFocus", t, ToolTipIcon.Info);
     }
 
     public void OpenAdvanced()
     {
-        if (advForm == null || advForm.IsDisposed) advForm = new AdvancedForm(settings, appIcon, this);
-        advForm.Show(); advForm.Activate();
+        OpenHub(1);
     }
 
     void UpdateHotkeys()
     {
         try { TrackWindows(); } catch { }
+        if (paused && (DateTime.UtcNow - captureAt).TotalSeconds > 15) { paused = false; captureMouse = null; } // securite : jamais bloque
         try { PumpAlerts(); } catch { }
         IntPtr fgw = GetForegroundWindow();
         if (IsWakfu(fgw)) lastWakfu = fgw;
@@ -2302,6 +2954,8 @@ public class WakfuFocusApp : Form
                 {
                     MSLLHOOKSTRUCT info = (MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(MSLLHOOKSTRUCT));
                     int button = (int)((info.mouseData >> 16) & 0xFFFF);
+                    Action<int> cm = captureMouse;
+                    if (paused && cm != null) { if (msg == WM_XBUTTONDOWN) BeginInvoke(new MethodInvoker(delegate { cm(button); })); return (IntPtr)1; }
                     MethodInvoker act = null;
                     if (IsBtn(settings.Next, button)) act = FocusNext;
                     else if (IsBtn(settings.DetectKey, button)) act = ToggleDetect;
@@ -2357,11 +3011,18 @@ public class WakfuFocusApp : Form
     }
 
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] static extern void SwitchToThisWindow(IntPtr h, bool altTab);
+    // Passe au premier plan sans "taper" de touche dans le jeu quand c'est possible :
+    // l'ancienne astuce (appui sur Alt) faisait parfois clignoter la fenetre Wakfu.
     static void ActivateWindow(IntPtr h)
     {
         try
         {
+            if (GetForegroundWindow() == h) return;
             if (IsIconic(h)) ShowWindow(h, 9);
+            if (SetForegroundWindow(h) && GetForegroundWindow() == h) return;
+            SwitchToThisWindow(h, true);
+            if (GetForegroundWindow() == h) return;
             keybd_event(0x12, 0, 0, UIntPtr.Zero);
             keybd_event(0x12, 0, 2, UIntPtr.Zero);
             SetForegroundWindow(h);
@@ -2495,9 +3156,9 @@ public class WakfuFocusApp : Form
         if (paused) return;
         IntPtr h = IsWakfu(lastWakfu) ? lastWakfu : IntPtr.Zero;
         if (h == IntPtr.Zero) { List<IntPtr> w = GetWakfuWindows(); if (w.Count > 0) h = w[0]; }
-        if (h == IntPtr.Zero) { tray.ShowBalloonTip(3000, "WakfuFocus", "Aucune fenêtre Wakfu trouvée.", ToolTipIcon.Warning); return; }
+        if (h == IntPtr.Zero) { Notify(3000, "WakfuFocus", "Aucune fenêtre Wakfu trouvée.", ToolTipIcon.Warning); return; }
         Bitmap shot = CaptureSafe(h);
-        if (shot == null) { tray.ShowBalloonTip(3000, "WakfuFocus", "Impossible de lire l'image de la fenêtre (réduite ?).", ToolTipIcon.Warning); return; }
+        if (shot == null) { Notify(3000, "WakfuFocus", "Impossible de lire l'image de la fenêtre (réduite ?).", ToolTipIcon.Warning); return; }
         string title = GetTitle(h);
         paused = true;
         UnregisterGameHotkeys(); hotkeysOn = false;
@@ -2527,7 +3188,7 @@ public class WakfuFocusApp : Form
                     settings.Calibs = list;
                     settings.ScreenDetect = true;
                     settings.Save();
-                    tray.ShowBalloonTip(3000, "WakfuFocus", "Détection du tour calibrée et activée.", ToolTipIcon.Info);
+                    Notify(3000, "WakfuFocus", "Détection du tour calibrée et activée.", ToolTipIcon.Info);
                 }
             }
         }
@@ -2565,17 +3226,17 @@ public class WakfuFocusApp : Form
                     if (File.Exists(p)) System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(z, p, "WakfuFocus/" + n);
                 }
             }
-            tray.ShowBalloonTip(4000, "WakfuFocus", "WakfuFocus-partage.zip créé sur ton Bureau : envoie ce fichier.", ToolTipIcon.Info);
+            Notify(4000, "WakfuFocus", "WakfuFocus-partage.zip créé sur ton Bureau : envoie ce fichier.", ToolTipIcon.Info);
         }
-        catch (Exception ex) { tray.ShowBalloonTip(4000, "WakfuFocus", "Impossible de créer le paquet : " + ex.Message, ToolTipIcon.Warning); }
+        catch (Exception ex) { Notify(4000, "WakfuFocus", "Impossible de créer le paquet : " + ex.Message, ToolTipIcon.Warning); }
     }
 
     public void LearnPret()
     {
         IntPtr h = IsWakfu(lastWakfu) ? lastWakfu : IntPtr.Zero;
-        if (h == IntPtr.Zero) { tray.ShowBalloonTip(3000, "WakfuFocus", "Aucune fenêtre Wakfu active.", ToolTipIcon.Warning); return; }
+        if (h == IntPtr.Zero) { Notify(3000, "WakfuFocus", "Aucune fenêtre Wakfu active.", ToolTipIcon.Warning); return; }
         Calib c = FindCalib(settings.Calibs, GetTitle(h));
-        if (c == null) { tray.ShowBalloonTip(3000, "WakfuFocus", "Calibre d'abord la détection du tour (Ctrl+Alt+C).", ToolTipIcon.Warning); return; }
+        if (c == null) { Notify(3000, "WakfuFocus", "Calibre d'abord la détection du tour (Ctrl+Alt+C).", ToolTipIcon.Warning); return; }
         Bitmap shot = CaptureSafe(h);
         if (shot == null) return;
         try
@@ -2589,7 +3250,7 @@ public class WakfuFocusApp : Form
             if (n.Count > 6) n.RemoveAt(0);
             c.Not = n;
             settings.Save();
-            UpdateTray(); tray.ShowBalloonTip(3000, "WakfuFocus", "État « Prêt » enregistré : plus de bascule pendant le placement.", ToolTipIcon.Info);
+            UpdateTray(); Notify(3000, "WakfuFocus", "État « Prêt » enregistré : plus de bascule pendant le placement.", ToolTipIcon.Info);
         }
         finally { shot.Dispose(); }
     }
@@ -2600,7 +3261,7 @@ public class WakfuFocusApp : Form
     {
         if (settings.DetectMode == 1 && settings.Calibs.Count == 0) { StartCalibration(); return; }
         settings.ScreenDetect = !settings.ScreenDetect;
-        tray.ShowBalloonTip(1500, "WakfuFocus", settings.ScreenDetect ? "Détection du tour ACTIVÉE" : "Détection du tour DÉSACTIVÉE (mode manuel)", ToolTipIcon.Info);
+        Notify(1500, "WakfuFocus", settings.ScreenDetect ? "Détection du tour ACTIVÉE" : "Détection du tour DÉSACTIVÉE (mode manuel)", ToolTipIcon.Info);
         settings.Save();
         UpdateTray();
     }
@@ -2621,17 +3282,16 @@ public class WakfuFocusApp : Form
 
     void OpenSettings()
     {
-        if (settingsForm == null || settingsForm.IsDisposed) settingsForm = new SettingsForm(settings, appIcon, this);
-        settingsForm.RefreshState();
-        settingsForm.Show();
-        if (settingsForm.WindowState == FormWindowState.Minimized) settingsForm.WindowState = FormWindowState.Normal;
-        settingsForm.Activate();
+        OpenHub(0);
     }
 
     // Pendant qu'on choisit une touche dans les reglages, on libere les raccourcis.
-    public void SetCapture(bool on)
+    // Pendant le choix d'une touche : les raccourcis sont coupes et les boutons lateraux arrivent ici.
+    volatile Action<int> captureMouse; DateTime captureAt;
+    public void SetCapture(bool on) { SetCapture(on, null); }
+    public void SetCapture(bool on, Action<int> mouse)
     {
-        paused = on;
+        paused = on; captureMouse = on ? mouse : null; captureAt = DateTime.UtcNow;
         if (on) { UnregisterGameHotkeys(); hotkeysOn = false; }
     }
 
@@ -2646,14 +3306,14 @@ public class WakfuFocusApp : Form
         settings.AutoFocus = !settings.AutoFocus;
         settings.Save();
         UpdateTray();
-        tray.ShowBalloonTip(2000, "WakfuFocus", "Auto-focus " + (settings.AutoFocus ? "activé" : "désactivé"), ToolTipIcon.Info);
+        Notify(2000, "WakfuFocus", "Auto-focus " + (settings.AutoFocus ? "activé" : "désactivé"), ToolTipIcon.Info);
     }
 
     void UpdateTray()
     {
-        string t = "WakfuFocus - " + settings.Next + (settings.AutoFocus ? " - auto ON" : " - auto OFF");
+        string t = "WakfuFocus - " + settings.Next + (settings.ScreenDetect ? " - bascule ON" : " - bascule OFF");
         tray.Text = t.Length > 63 ? t.Substring(0, 63) : t;
-        if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.RefreshState();
+        if (hub != null && !hub.IsDisposed) hub.RefreshState();
         detectItem.Text = "Détection du tour : " + (settings.DetectMode == 1 && settings.Calibs.Count == 0 ? "à calibrer" : (settings.ScreenDetect ? "ON" : "OFF"));
         toggleItem.Text = "Auto-focus : " + (settings.AutoFocus ? "ON" : "OFF") + "   (Ctrl+Alt+F)";
     }
@@ -2676,6 +3336,23 @@ public class WakfuFocusApp : Form
         string[] av = Environment.GetCommandLineArgs();
         if (av.Length >= 3 && av[1] == "--meter-replay") { string o = Path.Combine(Path.GetTempPath(), "wf_meter.txt"); try { File.WriteAllText(o, Meter.Replay(av[2], 6000)); } catch (Exception ex) { File.WriteAllText(o, ex.ToString()); } return; }
         if (av.Length >= 3 && av[1] == "--render-help") { Application.EnableVisualStyles(); SetProcessDPIAware(); Form h = SettingsForm.BuildHelp(SystemIcons.Application, new Font("Segoe UI", 9.5f)); h.StartPosition = FormStartPosition.Manual; h.Location = new Point(-4000, -4000); h.Show(); Application.DoEvents(); using (Bitmap b = new Bitmap(h.Width, h.Height)) { h.DrawToBitmap(b, new Rectangle(0, 0, h.Width, h.Height)); b.Save(av[2]); } return; }
+        if (av.Length >= 3 && av[1] == "--gamedata-test") { StringBuilder sb = new StringBuilder(); DateTime t0 = DateTime.Now; GameData.LoadLocal(); GameData.Update(false); sb.AppendLine(GameData.Status + "  " + (DateTime.Now - t0).TotalSeconds.ToString("0.0") + " s"); foreach (string n in new string[] { "Branche de Houx", "Graine de Sapin Magique", "Gelano", "Dragolyre", "Tissu de Plage", "Biome Ébène", "Bois de Pommier" }) { GameData.Info i = GameData.Get(n); sb.AppendLine(n + " -> " + (i == null ? "?" : GameData.RarityName[Math.Min(7, i.Rarity)] + " niv " + i.Level + " equip=" + i.Equip + " uses=" + i.Uses)); } File.WriteAllText(av[2], sb.ToString()); return; }
+        if (av.Length >= 4 && av[1] == "--tail-test")
+        {
+            Meter mt = new Meter(); Meter.Trace = new StringBuilder(); mt.HistPath = Path.Combine(Path.GetTempPath(), "wf_hist_test.txt");
+            string ownT = Environment.GetEnvironmentVariable("WF_OWN") ?? ""; mt.IsAlly = nm => ownT.Split(',').Contains(nm);
+            mt.Run = true; Thread th = new Thread(mt.TailLoop); th.IsBackground = true; th.Start();
+            DateTime end = DateTime.UtcNow.AddSeconds(int.Parse(av[2]));
+            while (DateTime.UtcNow < end)
+            {
+                Thread.Sleep(500); FightRecord fr = mt.TakeSummary();
+                if (fr != null) lock (Meter.Trace) Meter.Trace.AppendLine(DateTime.Now.ToString("HH:mm:ss") + " RESUME kamas=" + fr.Kamas + " xp=" + fr.Xp + " items=" + fr.Items + " equipe=" + fr.Team.Count);
+                if (mt.LastRecChanged) { mt.LastRecChanged = false; FightRecord h = mt.History[0]; lock (Meter.Trace) Meter.Trace.AppendLine(DateTime.Now.ToString("HH:mm:ss") + " MAJ kamas=" + h.Kamas + " xp=" + h.Xp + " items=" + h.Items); }
+                File.WriteAllText(av[3], Meter.Trace.ToString());
+            }
+            return;
+        }
+        if (av.Length >= 4 && av[1] == "--render-hub") try { Application.EnableVisualStyles(); SetProcessDPIAware(); HubForm h = new HubForm(Settings.Load(), SystemIcons.Application, null); h.StartPosition = FormStartPosition.Manual; h.Location = new Point(-4000, -4000); h.Show(); h.ShowTab(int.Parse(av[2])); Application.DoEvents(); using (Bitmap b = new Bitmap(h.Width, h.Height)) { h.DrawToBitmap(b, new Rectangle(0, 0, h.Width, h.Height)); b.Save(av[3]); } return; } catch (Exception ex) { File.WriteAllText(av[3] + ".txt", ex.ToString()); return; }
         bool created;
         using (Mutex mutex = new Mutex(true, "WakfuFocus_SingleInstance", out created))
         {
