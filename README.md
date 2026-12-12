@@ -2,27 +2,35 @@
 
 Petit outil Windows pour jouer à **Wakfu en multicompte** sans jongler entre les fenêtres.
 
-Quand c'est le tour d'un de tes personnages, sa fenêtre passe automatiquement au premier plan. Un compteur par-dessus le jeu affiche aussi les dégâts, l'XP, les kamas et le butin, en lisant le journal de chat que Wakfu écrit lui-même.
+Quand c'est le tour d'un de tes personnages, sa fenêtre passe au premier plan. Un compteur animé par-dessus le jeu affiche les dégâts, l'XP, les kamas et le butin, en lisant le journal de chat que Wakfu écrit lui-même.
+
+![Le compteur pendant un combat, puis le résumé](docs/nouveau-design.gif)
 
 > ✅ **WakfuFocus ne joue jamais à ta place.** Il ne clique pas, n'appuie sur aucune touche dans le jeu, ne modifie aucun fichier de Wakfu et ne lit pas la mémoire du jeu. Il change seulement la fenêtre au premier plan et lit le fichier de chat.
 
 ## Fonctions
 
 **Changement de fenêtre**
-- Passe tout seul sur le personnage dont c'est le tour (grâce au titre de la fenêtre Wakfu, sans réglage).
+- Passe tout seul sur le personnage dont c'est le tour (grâce au titre de la fenêtre Wakfu, ou en option en regardant une petite zone de l'écran).
 - Raccourci « fenêtre suivante » au clavier ou sur un bouton latéral de souris, une touche par personnage (jusqu'à 6), Ctrl+F1 à F6.
 - Rangement des fenêtres : empilées, côte à côte ou une par écran.
 
-**Compteur (par-dessus le jeu)**
-- Dégâts par personnage, détail par sort, part des invocations, soins et armure donnés, dégâts reçus.
+**Compteur animé par-dessus le jeu**
+- Chiffres et barres qui s'animent en douceur, une couleur par personnage, ennemis en gris.
+- Bouton **Combat / Session** : le combat en cours, ou le total depuis le lancement.
+- Dégâts par personnage, avec soins, armure, invocations et dégâts reçus en pastilles.
 - XP par heure et temps avant le prochain niveau.
-- Kamas gagnés et kamas par heure.
-- Butin ramassé, coloré selon la rareté, avec le niveau des équipements et le métier qui utilise chaque ressource.
+- Kamas des combats (ou, en option, le solde : ventes et achats compris).
+- Butin coloré selon la rareté, avec le niveau des équipements et le métier qui utilise chaque ressource.
 - Juste avec deux clients ouverts : les deux Wakfu écrivent dans le même fichier et s'écrasent des lignes, WakfuFocus les récupère quand même.
 
+![Le compteur en jeu](docs/en-jeu.png)
+
 **Combats**
-- Résumé de fin de combat : dégâts de l'équipe, XP, kamas et butin du combat (durée d'affichage réglable).
-- Historique des 50 derniers combats, avec tes records.
+- Résumé animé à la fin de chaque combat : victoire, meilleur personnage, part de chacun, XP, kamas et butin.
+- **Historique** des 50 derniers combats : nom des monstres, onglets Dégâts / Soins / Armure / Subis, détail des sorts de chaque personnage, butin et records.
+
+![Historique des combats](docs/historique-v3.png)
 
 **Alertes et confort**
 - Alerte drop rare (à partir de Mythique, Légendaire, Relique ou Épique).
@@ -31,7 +39,9 @@ Quand c'est le tour d'un de tes personnages, sa fenêtre passe automatiquement a
 - Équipes enregistrées : noms, touches et rangement rechargés en un clic.
 - Prévient quand une nouvelle version sort (une vérification par jour, désactivable).
 
-Tous les réglages sont dans une seule fenêtre à 4 onglets (Bascule, Persos, Compteur, Alertes) et s'appliquent tout de suite.
+Tous les réglages sont dans une seule fenêtre à 4 onglets, s'appliquent tout de suite, et l'onglet Compteur montre un **aperçu** en direct.
+
+![Réglages du compteur avec l'aperçu](docs/reglages-compteur-v3.png)
 
 ## Installation
 
@@ -55,7 +65,7 @@ WAKFU MMORPG : © 2012-2026 Ankama Studio. Tous droits réservés.
 
 - Windows uniquement.
 - Le compteur lit les messages du jeu **en français**.
-- Si l'un des deux Wakfu écrit ses lignes en retard pendant le combat suivant, les dégâts de ce combat peuvent être légèrement faussés (kamas, XP et butin restent justes).
+- Les monstres sont reconnus comme « tout ce qui n'est pas un de tes persos » : en groupe avec d'autres joueurs, leurs noms peuvent apparaître dans la liste des adversaires.
 
 ## Compiler soi-même (optionnel)
 

@@ -199,7 +199,7 @@ public class Settings
     public bool MeterOn = false; public int MeterX = -1, MeterY = -1;
     public bool MHeal = true, MArmor = true, MTaken = false, MFoes = true, MXp = true, MSession = false, MKeep = true, MSummon = true, MKamas = true, MDmg = true, MLoot = true;
     public bool MSummary = true, MAlert = true, MHideOut = false, MClick = false, MUpdate = true; public int MOpacity = 90, MSumSecs = 15, MNotif = 0; public bool SeenIntro = false;
-    public bool MRare = true, MLootCommon = true, MLootUses = true; public int MRareMin = 4;
+    public bool MRare = true, MLootCommon = true, MLootUses = true, MKamasAll = false; public int MRareMin = 4;
     public string UpdLast = "";
     public List<string> Teams = new List<string>();
     public int DetectMode = -1; // 0 = titre, 1 = image, 2 = les deux
@@ -235,6 +235,7 @@ public class Settings
                 else if (k == "mnotif") { int nn; if (int.TryParse(v, out nn) && nn >= 0 && nn <= 2) s.MNotif = nn; }
                 else if (k == "seenintro") s.SeenIntro = v == "1";
                 else if (k == "mrare") s.MRare = v == "1"; else if (k == "mlootcommon") s.MLootCommon = v == "1"; else if (k == "mlootuses") s.MLootUses = v == "1";
+                else if (k == "mkamasall") s.MKamasAll = v == "1";
                 else if (k == "mraremin") { int rm; if (int.TryParse(v, out rm) && rm >= 2 && rm <= 7) s.MRareMin = rm; }
                 else if (k == "updlast") s.UpdLast = v; else if (k == "team") s.Teams.Add(v); else if (k == "msession") s.MSession = v == "1"; else if (k == "mheal") s.MHeal = v == "1"; else if (k == "marmor") s.MArmor = v == "1"; else if (k == "mtaken") s.MTaken = v == "1"; else if (k == "mfoes") s.MFoes = v == "1";
                 else if (k == "meter") s.MeterOn = v == "1";
@@ -297,7 +298,7 @@ public class Settings
             lines.Add("detectmode=" + DetectMode);
             lines.Add("meter=" + (MeterOn ? "1" : "0")); lines.Add("mheal=" + (MHeal ? "1" : "0")); lines.Add("marmor=" + (MArmor ? "1" : "0")); lines.Add("mtaken=" + (MTaken ? "1" : "0")); lines.Add("mfoes=" + (MFoes ? "1" : "0")); lines.Add("mxp=" + (MXp ? "1" : "0")); lines.Add("mkamas=" + (MKamas ? "1" : "0")); lines.Add("mdmg=" + (MDmg ? "1" : "0")); lines.Add("mloot=" + (MLoot ? "1" : "0"));
             lines.Add("msummary=" + (MSummary ? "1" : "0")); lines.Add("malert=" + (MAlert ? "1" : "0")); lines.Add("mhideout=" + (MHideOut ? "1" : "0")); lines.Add("mclick=" + (MClick ? "1" : "0")); lines.Add("mupdate=" + (MUpdate ? "1" : "0")); lines.Add("mopacity=" + MOpacity); lines.Add("msumsecs=" + MSumSecs); lines.Add("mnotif=" + MNotif); lines.Add("seenintro=" + (SeenIntro ? "1" : "0"));
-            lines.Add("mrare=" + (MRare ? "1" : "0")); lines.Add("mlootcommon=" + (MLootCommon ? "1" : "0")); lines.Add("mlootuses=" + (MLootUses ? "1" : "0")); lines.Add("mraremin=" + MRareMin);
+            lines.Add("mkamasall=" + (MKamasAll ? "1" : "0")); lines.Add("mrare=" + (MRare ? "1" : "0")); lines.Add("mlootcommon=" + (MLootCommon ? "1" : "0")); lines.Add("mlootuses=" + (MLootUses ? "1" : "0")); lines.Add("mraremin=" + MRareMin);
             lines.Add("updlast=" + UpdLast);
             foreach (string t in Teams) lines.Add("team=" + t); lines.Add("mkeep=" + (MKeep ? "1" : "0")); lines.Add("msummon=" + (MSummon ? "1" : "0")); lines.Add("msession=" + (MSession ? "1" : "0")); lines.Add("meterx=" + MeterX); lines.Add("metery=" + MeterY);
             lines.Add("charkeys=" + (CharKeys ? "1" : "0")); lines.Add("arrangemode=" + ArrangeMode); lines.Add("arrangeauto=" + (ArrangeAuto ? "1" : "0"));
@@ -334,8 +335,8 @@ public class Settings
 // Couleurs de l'interface : bleu nuit, turquoise et or.
 public static class Theme
 {
-    public static readonly Color Bg = Color.FromArgb(11, 14, 30), Panel = Color.FromArgb(30, 28, 60), Hover = Color.FromArgb(64, 42, 98),
-        Text = Color.FromArgb(223, 246, 242), Muted = Color.FromArgb(200, 208, 232), Accent = Color.FromArgb(47, 200, 232), Gold = Color.FromArgb(236, 72, 153);
+    public static readonly Color Bg = Color.FromArgb(14, 16, 28), Panel = Color.FromArgb(30, 34, 50), Hover = Color.FromArgb(42, 46, 70),
+        Text = Color.FromArgb(232, 236, 244), Muted = Color.FromArgb(166, 172, 194), Accent = Color.FromArgb(47, 200, 232), Gold = Color.FromArgb(236, 72, 153);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
 
     static Bitmap Nebula(Size sz)
@@ -343,15 +344,14 @@ public static class Theme
         Bitmap b = new Bitmap(Math.Max(1, sz.Width), Math.Max(1, sz.Height));
         using (Graphics g = Graphics.FromImage(b))
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Bg);
-            float rx = sz.Width * 0.95f, ry = sz.Height * 0.62f;
-            Glow(g, 0, 0, rx, ry, Color.FromArgb(175, 160, 32, 108));
-            Glow(g, sz.Width, sz.Height, rx, ry, Color.FromArgb(165, 18, 140, 185));
+            g.Clear(Bg); g.SmoothingMode = SmoothingMode.AntiAlias;
+            float rx = sz.Width * 0.95f, ry = sz.Height * 0.55f;
+            Glow(g, 0, 0, rx, ry, Color.FromArgb(70, 160, 32, 108));
+            Glow(g, sz.Width, sz.Height, rx, ry, Color.FromArgb(70, 18, 140, 185));
             Random rnd = new Random(11);
-            for (int i = 0; i < 90; i++)
+            for (int i = 0; i < 35; i++)
             {
-                int x = rnd.Next(sz.Width), y = rnd.Next(sz.Height), a = rnd.Next(40, 150); float d = rnd.Next(10, 22) / 10f;
+                int x = rnd.Next(sz.Width), y = rnd.Next(sz.Height), a = rnd.Next(25, 70); float d = rnd.Next(10, 18) / 10f;
                 using (Brush br = new SolidBrush(Color.FromArgb(a, 255, 255, 255))) g.FillEllipse(br, x, y, d, d);
             }
         }
@@ -407,14 +407,19 @@ public static class Theme
     // Redessine le fond et les cartes (quand la mise en page change).
     public static void Cards(Form f, Rectangle[] cards)
     {
+        TabForm tf = f as TabForm; if (tf != null) tf.CardsNow = cards; if (tf != null && tf.TwoCol) { tf.Arrange(cards); return; }
+        CardsRaw(f, cards);
+    }
+    public static void CardsRaw(Form f, Rectangle[] cards)
+    {
         Bitmap bgi = Nebula(f.ClientSize);
         if (cards != null) using (Graphics g = Graphics.FromImage(bgi))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            foreach (Rectangle r in cards) using (GraphicsPath p = NiceButton.Round(r, 18f))
+            foreach (Rectangle r in cards) using (GraphicsPath p = NiceButton.Round(r, 14f))
             {
-                using (Brush b = new SolidBrush(Color.FromArgb(150, 10, 12, 30))) g.FillPath(b, p);
-                using (Pen pn = new Pen(Color.FromArgb(55, 255, 255, 255))) g.DrawPath(pn, p);
+                using (Brush b = new SolidBrush(Color.FromArgb(205, 18, 21, 34))) g.FillPath(b, p);
+                using (Pen pn = new Pen(Color.FromArgb(48, 255, 255, 255))) g.DrawPath(pn, p);
             }
         }
         Image old = f.BackgroundImage; f.BackgroundImage = bgi; if (old != null) old.Dispose();
@@ -423,14 +428,15 @@ public static class Theme
     public static void Apply(Form f) { Apply(f, null); }
     public static void Apply(Form f, Rectangle[] cards)
     {
+        TabForm tf0 = f as TabForm; if (tf0 != null) tf0.CardsNow = cards;
         Bitmap bgi = Nebula(f.ClientSize);
         if (cards != null) using (Graphics g = Graphics.FromImage(bgi))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            foreach (Rectangle r in cards) using (GraphicsPath p = NiceButton.Round(r, 18f))
+            foreach (Rectangle r in cards) using (GraphicsPath p = NiceButton.Round(r, 14f))
             {
-                using (Brush b = new SolidBrush(Color.FromArgb(150, 10, 12, 30))) g.FillPath(b, p);
-                using (Pen pn = new Pen(Color.FromArgb(55, 255, 255, 255))) g.DrawPath(pn, p);
+                using (Brush b = new SolidBrush(Color.FromArgb(205, 18, 21, 34))) g.FillPath(b, p);
+                using (Pen pn = new Pen(Color.FromArgb(48, 255, 255, 255))) g.DrawPath(pn, p);
             }
         }
         f.BackgroundImage = bgi; f.BackgroundImageLayout = ImageLayout.None;
@@ -452,8 +458,7 @@ public static class Theme
         }
         f.Paint += delegate(object s, PaintEventArgs e)
         {
-            using (LinearGradientBrush br = new LinearGradientBrush(new Rectangle(0, 0, Math.Max(1, f.ClientSize.Width), 4), Gold, Accent, 0f))
-                e.Graphics.FillRectangle(br, 0, 0, f.ClientSize.Width, 4);
+            using (LinearGradientBrush br = new LinearGradientBrush(new Rectangle(0, 0, Math.Max(1, f.ClientSize.Width), 3), Gold, Accent, 0f)) e.Graphics.FillRectangle(br, 0, 0, f.ClientSize.Width, 3);
         };
         try { int on = 1; DwmSetWindowAttribute(f.Handle, 20, ref on, 4); } catch { }
     }
@@ -518,22 +523,21 @@ public class NiceButton : Button
         }
         g.SmoothingMode = SmoothingMode.AntiAlias;
         Color c1, c2, bd, fg;
-        if (Kind == 1) { c1 = Color.FromArgb(92, 224, 245); c2 = Color.FromArgb(26, 158, 198); bd = Color.FromArgb(160, 238, 250); fg = Color.FromArgb(6, 18, 32); }
-        else if (Kind == 2) { c1 = Color.FromArgb(248, 108, 178); c2 = Color.FromArgb(204, 46, 126); bd = Color.FromArgb(255, 176, 214); fg = Color.White; }
-        else { c1 = Color.FromArgb(54, 52, 102); c2 = Color.FromArgb(30, 29, 62); bd = Color.FromArgb(88, 94, 146); fg = Theme.Text; }
+        if (Kind == 1) { c1 = Color.FromArgb(92, 224, 245); c2 = Color.FromArgb(26, 158, 198); bd = Color.FromArgb(150, 236, 250); fg = Color.FromArgb(6, 18, 32); }
+        else if (Kind == 2) { c1 = Color.FromArgb(240, 98, 170); c2 = Color.FromArgb(196, 44, 122); bd = Color.FromArgb(255, 170, 210); fg = Color.White; }
+        else { c1 = Color.FromArgb(56, 54, 106); c2 = Color.FromArgb(32, 31, 66); bd = Color.FromArgb(96, 102, 158); fg = Theme.Text; }
         if (hov)
         {
-            if (Kind == 0) { c1 = Color.FromArgb(78, 60, 130); c2 = Color.FromArgb(46, 36, 88); bd = Theme.Accent; }
-            else { c1 = ControlPaint.Light(c1, 0.35f); c2 = ControlPaint.Light(c2, 0.25f); }
+            if (Kind == 0) { c1 = Color.FromArgb(80, 62, 134); c2 = Color.FromArgb(48, 38, 92); bd = Theme.Accent; }
+            else { c1 = ControlPaint.Light(c1, 0.3f); c2 = ControlPaint.Light(c2, 0.2f); }
         }
-        if (down) { Color t = c1; c1 = ControlPaint.Dark(c2, 0.05f); c2 = ControlPaint.Dark(t, 0.05f); }
-        if (!Enabled) { c1 = Color.FromArgb(36, 36, 56); c2 = Color.FromArgb(30, 30, 48); bd = Color.FromArgb(60, 62, 86); fg = Color.FromArgb(120, 126, 150); }
+        if (down) { c1 = ControlPaint.Dark(c1, 0.06f); c2 = ControlPaint.Dark(c2, 0.06f); }
+        if (!Enabled) { c1 = c2 = Color.FromArgb(28, 30, 44); bd = Color.FromArgb(44, 48, 66); fg = Color.FromArgb(110, 116, 138); }
         RectangleF r = new RectangleF(0.5f, 0.5f, Width - 2f, Height - 3f);
-        using (GraphicsPath sh = Round(new RectangleF(r.X, r.Y + 2f, r.Width, r.Height), 12f)) using (Brush sb = new SolidBrush(Color.FromArgb(80, 0, 0, 0))) g.FillPath(sb, sh);
-        using (GraphicsPath p = Round(r, 12f))
+        using (GraphicsPath p = Round(r, 10f))
         {
             using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, -1, Width, Height + 2), c1, c2, 90f)) g.FillPath(br, p);
-            using (Pen hl = new Pen(Color.FromArgb(Kind == 0 ? 34 : 90, 255, 255, 255))) g.DrawLine(hl, r.X + 7, r.Y + 1.5f, r.Right - 7, r.Y + 1.5f);
+            using (Pen hl = new Pen(Color.FromArgb(Kind == 0 ? 40 : 90, 255, 255, 255))) g.DrawLine(hl, r.X + 7, r.Y + 1.5f, r.Right - 7, r.Y + 1.5f);
             using (Pen pn = new Pen(bd)) g.DrawPath(pn, p);
         }
         Rectangle tr = new Rectangle(0, 0, Width, Height - 2);
@@ -689,16 +693,52 @@ public static class GameData
     }
 }
 
+public class CharStat
+{
+    public string Name; public long Dmg, Heal, Armor, Taken, Hits;
+    public List<KeyValuePair<string, long>> Spells = new List<KeyValuePair<string, long>>();
+    public long Get(int k) { return k == 0 ? Dmg : k == 1 ? Heal : k == 2 ? Armor : Taken; }
+}
+
 public class FightRecord
 {
     public DateTime When; public int Secs; public long TeamDmg, Xp, Kamas, Items; public string Best = ""; public long BestDmg;
+    public List<CharStat> Chars = new List<CharStat>();                                          // detail par perso (combats recents)
+    public List<KeyValuePair<string, long>> Foes = new List<KeyValuePair<string, long>>();       // monstres (degats subis)
+    public string Title { get { if (Foes.Count == 0) return "Combat"; string t = Foes[0].Key; if (Foes.Count > 1) t += " + " + (Foes.Count - 1); return t; } }
+    static string PackChars(List<CharStat> l)
+    {
+        StringBuilder b = new StringBuilder();
+        foreach (CharStat c in l)
+        {
+            b.Append(B(c.Name)).Append('*').Append(c.Dmg).Append('*').Append(c.Heal).Append('*').Append(c.Armor).Append('*').Append(c.Taken).Append('*').Append(c.Hits).Append('*');
+            foreach (KeyValuePair<string, long> kv in c.Spells) b.Append(B(kv.Key)).Append('~').Append(kv.Value).Append(',');
+            b.Append(';');
+        }
+        return b.ToString();
+    }
+    static List<CharStat> UnpackChars(string x)
+    {
+        List<CharStat> l = new List<CharStat>();
+        foreach (string e in x.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                string[] q = e.Split('*'); CharStat c = new CharStat(); c.Name = U(q[0]); c.Dmg = long.Parse(q[1]); c.Heal = long.Parse(q[2]); c.Armor = long.Parse(q[3]); c.Taken = long.Parse(q[4]); c.Hits = long.Parse(q[5]);
+                if (q.Length > 6) foreach (string sp in q[6].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries)) { string[] z = sp.Split('~'); c.Spells.Add(new KeyValuePair<string, long>(U(z[0]), long.Parse(z[1]))); }
+                l.Add(c);
+            }
+            catch { }
+        }
+        return l;
+    }
     public List<KeyValuePair<string, long>> Team = new List<KeyValuePair<string, long>>();
     public List<KeyValuePair<string, long>> Loot = new List<KeyValuePair<string, long>>();
     static string B(string x) { return Convert.ToBase64String(Encoding.UTF8.GetBytes(x)); }
     static string U(string x) { return Encoding.UTF8.GetString(Convert.FromBase64String(x)); }
     static string Pack(List<KeyValuePair<string, long>> l) { StringBuilder b = new StringBuilder(); foreach (KeyValuePair<string, long> kv in l) b.Append(B(kv.Key)).Append('*').Append(kv.Value).Append(';'); return b.ToString(); }
     static List<KeyValuePair<string, long>> Unpack(string x) { List<KeyValuePair<string, long>> l = new List<KeyValuePair<string, long>>(); foreach (string e in x.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries)) { string[] q = e.Split('*'); l.Add(new KeyValuePair<string, long>(U(q[0]), long.Parse(q[1]))); } return l; }
-    public string Serialize() { return When.Ticks + "|" + Secs + "|" + TeamDmg + "|" + Xp + "|" + Kamas + "|" + Items + "|" + Pack(Team) + "|" + Pack(Loot); }
+    public string Serialize() { return When.Ticks + "|" + Secs + "|" + TeamDmg + "|" + Xp + "|" + Kamas + "|" + Items + "|" + Pack(Team) + "|" + Pack(Loot) + "|" + Pack(Foes) + "|" + PackChars(Chars); }
     public static FightRecord Parse(string line)
     {
         try
@@ -706,6 +746,8 @@ public class FightRecord
             string[] p = line.Split('|'); FightRecord f = new FightRecord();
             f.When = new DateTime(long.Parse(p[0])); f.Secs = int.Parse(p[1]); f.TeamDmg = long.Parse(p[2]); f.Xp = long.Parse(p[3]); f.Kamas = long.Parse(p[4]); f.Items = long.Parse(p[5]);
             f.Team = Unpack(p[6]); f.Loot = Unpack(p[7]);
+            if (p.Length > 8) f.Foes = Unpack(p[8]);
+            if (p.Length > 9) f.Chars = UnpackChars(p[9]);
             if (f.Team.Count > 0) { f.Best = f.Team[0].Key; f.BestDmg = f.Team[0].Value; }
             return f;
         }
@@ -828,10 +870,13 @@ public class Meter
     Dictionary<string, MeterRow> session = new Dictionary<string, MeterRow>();
     Dictionary<string, XpRow> xp = new Dictionary<string, XpRow>();
     Dictionary<string, long> loot = new Dictionary<string, long>();
-    long kamas; double kOff;
+    long kamas, kamasAll; double kOff;
+    public volatile bool KamasAll; // false = kamas des combats seulement ; true = solde (gains - pertes, ventes comprises)
     // Combat en cours / termine : pour le resume et l'historique
     long fsKamas, fsXp; Dictionary<string, long> fsLoot = new Dictionary<string, long>(); DateTime fsTime = DateTime.UtcNow, pendingEnd = DateTime.MinValue; List<MeterRow> endRows;
     public DateTime LastEnd = DateTime.MinValue;
+    public DateTime FightStart { get { return fsTime; } }
+    public DateTime Now { get { return Clock(); } }
     public Func<DateTime> Clock = delegate { return DateTime.UtcNow; };
     public List<FightRecord> History = new List<FightRecord>();
     public string HistPath = Path.Combine(Settings.Dir, "historique.txt");
@@ -844,6 +889,7 @@ public class Meter
     static readonly System.Text.RegularExpressions.Regex LineRx = new System.Text.RegularExpressions.Regex(@"(\d\d):(\d\d):(\d\d),(\d{3}).*?- \[Information \(combat\)\] (.*)$");
     static readonly System.Text.RegularExpressions.Regex JeuRx = new System.Text.RegularExpressions.Regex(@"- \[Information \(jeu\)\] (.*)$");
     static readonly System.Text.RegularExpressions.Regex KamasRx = new System.Text.RegularExpressions.Regex(@"^Vous avez gagn\u00e9 ([\d\s\u00a0\u202f]+) kamas\.");
+    static readonly System.Text.RegularExpressions.Regex KamasLossRx = new System.Text.RegularExpressions.Regex(@"^Vous avez perdu ([\d\s\u00a0\u202f]+) kamas\.");
     static readonly System.Text.RegularExpressions.Regex LootRx = new System.Text.RegularExpressions.Regex(@"^Vous avez ramass\u00e9 (\d+)x (.+?)\s*\.?\s*$");
     static readonly System.Text.RegularExpressions.Regex XpRx = new System.Text.RegularExpressions.Regex(@"^(.+?) : \+([\d\s  ]+) points d'XP\.(?:.*Prochain niveau dans : ([\d\s  ]+))?");
 
@@ -951,11 +997,17 @@ public class Meter
             long lt = T(line);
             if (k.Success)
             {
-                long v = FightStats.Num(k.Groups[1].Value); kamas += v; lastGain = Clock();
+                long v = FightStats.Num(k.Groups[1].Value); kamasAll += v;
+                // kamas de combat : pendant le combat, ou dans les 20 s qui suivent sa fin (ecran de victoire)
+                bool fightK = raw.Active || (lastEndT >= 0 && lt >= 0 && lt >= lastEndT - 1000 && lt - lastEndT <= 20000);
+                if (!fightK) return;
+                kamas += v; lastGain = Clock();
                 if (Trace != null) Trace.AppendLine("KAMAS " + TS(lt) + " +" + v + " late=" + LateForLast(lt) + " lastRec=" + (lastRec != null) + " pend=" + (pendingEnd != DateTime.MinValue) + " ls=" + TS(lastStartT) + " le=" + TS(lastEndT) + " active=" + raw.Active);
                 if (LateForLast(lt)) { lastRec.Kamas += v; SaveHistory(); LastRecChanged = true; }
                 return;
             }
+            System.Text.RegularExpressions.Match kl = KamasLossRx.Match(msg);
+            if (kl.Success) { kamasAll -= FightStats.Num(kl.Groups[1].Value); return; }
             System.Text.RegularExpressions.Match l = LootRx.Match(msg);
             if (l.Success)
             {
@@ -1003,7 +1055,22 @@ public class Meter
         f.Kamas = Math.Max(0, kamas - fsKamas);
         foreach (KeyValuePair<string, long> kv in loot) { long b; fsLoot.TryGetValue(kv.Key, out b); if (kv.Value > b) { f.Loot.Add(new KeyValuePair<string, long>(kv.Key, kv.Value - b)); f.Items += kv.Value - b; } }
         f.Loot.Sort((a, b2) => b2.Value.CompareTo(a.Value));
-        if (endRows != null) foreach (MeterRow r in endRows) if (r.Dmg > 0 && ally(r.Name)) { f.Team.Add(new KeyValuePair<string, long>(r.Name, r.Dmg)); f.TeamDmg += r.Dmg; }
+        if (endRows != null) foreach (MeterRow r in endRows)
+        {
+            if (ally(r.Name))
+            {
+                if (r.Dmg > 0) { f.Team.Add(new KeyValuePair<string, long>(r.Name, r.Dmg)); f.TeamDmg += r.Dmg; }
+                if (r.Dmg > 0 || r.Heal > 0 || r.Armor > 0 || r.Taken > 0)
+                {
+                    CharStat c = new CharStat(); c.Name = r.Name; c.Dmg = r.Dmg; c.Heal = r.Heal; c.Armor = r.Armor; c.Taken = r.Taken; c.Hits = r.Hits;
+                    List<KeyValuePair<string, long>> sp = new List<KeyValuePair<string, long>>(r.Spells); sp.Sort((a, b2) => b2.Value.CompareTo(a.Value));
+                    if (sp.Count > 12) sp.RemoveRange(12, sp.Count - 12); c.Spells = sp; f.Chars.Add(c);
+                }
+            }
+            else if (r.Taken > 0) f.Foes.Add(new KeyValuePair<string, long>(r.Name, r.Taken));
+        }
+        f.Foes.Sort((a, b2) => b2.Value.CompareTo(a.Value));
+        f.Chars.Sort((a, b2) => b2.Dmg.CompareTo(a.Dmg));
         f.Team.Sort((a, b2) => b2.Value.CompareTo(a.Value));
         if (f.Team.Count > 0) { f.Best = f.Team[0].Key; f.BestDmg = f.Team[0].Value; }
         if (f.TeamDmg == 0 && f.Xp == 0 && f.Kamas == 0 && f.Items == 0) return null;
@@ -1029,7 +1096,7 @@ public class Meter
             top = new List<KeyValuePair<string, long>>(loot);
             top.Sort((a, b) => b.Value.CompareTo(a.Value));
             items = 0; foreach (long v in loot.Values) items += v;
-            return kamas;
+            return KamasAll ? kamasAll : kamas;
         }
     }
 
@@ -1038,6 +1105,7 @@ public class Meter
 
     public string SavePath = Path.Combine(Settings.Dir, "compteur.txt");
     public bool Persist; double baseHours;
+    public double DemoHours { set { baseHours = value; start = DateTime.UtcNow; } }
     static string B64(string s) { return Convert.ToBase64String(Encoding.UTF8.GetBytes(s)); }
     static string U64(string s) { return Encoding.UTF8.GetString(Convert.FromBase64String(s)); }
 
@@ -1058,7 +1126,7 @@ public class Meter
                     foreach (KeyValuePair<string, long> kv in r.Spells) l.Add("s|" + B64(r.Name) + "|" + B64(kv.Key) + "|" + kv.Value);
                 }
                 foreach (XpRow x in xp.Values) l.Add("x|" + B64(x.Name) + "|" + x.Gained + "|" + x.Remaining);
-                l.Add("k|" + kamas); l.Add("ko|" + kOff.ToString(CultureInfo.InvariantCulture));
+                l.Add("k|" + kamas); l.Add("ka|" + kamasAll); l.Add("ko|" + kOff.ToString(CultureInfo.InvariantCulture));
                 foreach (KeyValuePair<string, long> kv in loot) l.Add("l|" + B64(kv.Key) + "|" + kv.Value);
                 File.WriteAllLines(SavePath, l.ToArray());
             }
@@ -1084,19 +1152,21 @@ public class Meter
                         else if (p[0] == "s") { MeterRow r; if (session.TryGetValue(U64(p[1]), out r)) r.Spells[U64(p[2])] = long.Parse(p[3]); }
                         else if (p[0] == "x") { XpRow x = new XpRow(); x.Name = U64(p[1]); x.Gained = long.Parse(p[2]); x.Remaining = long.Parse(p[3]); xp[x.Name] = x; }
                         else if (p[0] == "k") { kamas = long.Parse(p[1]); sawK = true; }
+                        else if (p[0] == "ka") kamasAll = long.Parse(p[1]);
                         else if (p[0] == "ko") kOff = double.Parse(p[1], CultureInfo.InvariantCulture);
                         else if (p[0] == "l") loot[U64(p[1])] = long.Parse(p[2]);
                     }
                     catch { }
                 }
                 if (!sawK) kOff = baseHours; // les kamas n'etaient pas encore comptes pendant ces heures
+                if (kamasAll == 0) kamasAll = kamas;
                 start = DateTime.UtcNow;
             }
             catch { }
         }
     }
 
-    public void ResetSession() { lock (Lock) { session.Clear(); xp.Clear(); loot.Clear(); kamas = 0; kOff = 0; start = DateTime.UtcNow; baseHours = 0; } Save(); }
+    public void ResetSession() { lock (Lock) { session.Clear(); xp.Clear(); loot.Clear(); kamas = 0; kamasAll = 0; kOff = 0; start = DateTime.UtcNow; baseHours = 0; } Save(); }
 
     // Copie de l'etat pour l'affichage : combat en cours, ou total de la session.
     public List<MeterRow> Snapshot(bool sess, out bool active, out bool ended, out bool dual)
@@ -1220,6 +1290,80 @@ public class Meter
     }
 }
 
+// Style "HUD" du compteur, du resume et des notifications : fond ardoise, barres fines colorees par perso, animations fluides.
+public static class Hud
+{
+    public static readonly Color Bg = Color.FromArgb(18, 21, 28), Line = Color.FromArgb(38, 43, 54), Track = Color.FromArgb(35, 40, 52), Chip = Color.FromArgb(27, 31, 41),
+        Text = Color.FromArgb(232, 234, 240), Muted = Color.FromArgb(138, 144, 160), Gold = Color.FromArgb(255, 211, 107), Violet = Color.FromArgb(179, 156, 255),
+        Mint = Color.FromArgb(127, 220, 178), MintBg = Color.FromArgb(22, 53, 43), Pink = Color.FromArgb(241, 154, 192), PinkBg = Color.FromArgb(58, 29, 44),
+        Red = Color.FromArgb(255, 125, 125), RedBg = Color.FromArgb(60, 28, 30), Lilac = Color.FromArgb(200, 180, 255), LilacBg = Color.FromArgb(40, 33, 66);
+    static readonly Color[] Pal = { Color.FromArgb(179, 156, 255), Color.FromArgb(255, 184, 107), Color.FromArgb(111, 211, 255), Color.FromArgb(255, 122, 168),
+        Color.FromArgb(155, 227, 107), Color.FromArgb(255, 211, 107), Color.FromArgb(127, 220, 178), Color.FromArgb(240, 150, 110) };
+    static readonly Dictionary<string, int> map = new Dictionary<string, int>();
+    public static readonly Font Name = new Font("Segoe UI", 9f), Num = new Font("Segoe UI Semibold", 9f), Small = new Font("Segoe UI", 8f),
+        Cap = new Font("Segoe UI Semibold", 7f), Big = new Font("Segoe UI Semibold", 16f), Mid = new Font("Segoe UI Semibold", 10f), Initial = new Font("Segoe UI Semibold", 7.5f);
+    public static readonly TextFormatFlags L = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding,
+        R = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding,
+        C = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+    public static readonly System.Globalization.NumberFormatInfo Nfi = new System.Globalization.NumberFormatInfo { NumberGroupSeparator = " ", NumberDecimalSeparator = "," };
+
+    // Couleur stable d'un perso : meme couleur dans le compteur, le resume et l'historique.
+    public static Color CharColor(string n)
+    {
+        if (string.IsNullOrEmpty(n)) return Muted;
+        lock (map)
+        {
+            int i;
+            if (!map.TryGetValue(n, out i))
+            {
+                int h = 0; foreach (char ch in n) h = (h * 31 + ch) & 0x7fffffff;
+                i = h % Pal.Length;
+                for (int k = 0; k < Pal.Length && map.ContainsValue(i); k++) i = (i + 1) % Pal.Length;
+                map[n] = i;
+            }
+            return Pal[i];
+        }
+    }
+    public static Color Mix(Color a, Color b, double t) { if (t >= 1) return a; if (t <= 0) return b; return Color.FromArgb((int)(b.R + (a.R - b.R) * t), (int)(b.G + (a.G - b.G) * t), (int)(b.B + (a.B - b.B) * t)); }
+    public static double Ease(double t) { if (t <= 0) return 0; if (t >= 1) return 1; t = 1 - t; return 1 - t * t * t; }
+    public static string Caps(string s) { StringBuilder b = new StringBuilder(); foreach (char c in s.ToUpper()) { if (b.Length > 0 && c != ' ') b.Append(' '); b.Append(c); } return b.ToString(); }
+    public static string N(double v) { return Math.Round(v).ToString("#,0", Nfi); }
+    public static string Short(double v) { return v >= 1e6 ? (v / 1e6).ToString("0.0", Nfi) + " M" : v >= 1e4 ? (v / 1e3).ToString("0", Nfi) + " k" : N(v); }
+    public static GraphicsPath RoundRect(RectangleF r, float rad)
+    {
+        GraphicsPath p = new GraphicsPath(); float d = Math.Min(rad * 2, Math.Min(r.Width, r.Height));
+        if (d <= 0.5f) { p.AddRectangle(r); return p; }
+        p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure(); return p;
+    }
+    public static void Fill(Graphics g, Color c, RectangleF r, float rad) { SmoothingMode m = g.SmoothingMode; g.SmoothingMode = SmoothingMode.AntiAlias; using (GraphicsPath p = RoundRect(r, rad)) using (Brush b = new SolidBrush(c)) g.FillPath(b, p); g.SmoothingMode = m; }
+    public static void Stroke(Graphics g, Color c, RectangleF r, float rad) { SmoothingMode m = g.SmoothingMode; g.SmoothingMode = SmoothingMode.AntiAlias; using (GraphicsPath p = RoundRect(r, rad)) using (Pen pn = new Pen(c)) g.DrawPath(pn, p); g.SmoothingMode = m; }
+    public static int W(string t, Font f) { return TextRenderer.MeasureText(t, f, new Size(2000, 40), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width; }
+    // Pastille arrondie avec texte ; renvoie sa largeur.
+    public static int Pill(Graphics g, string t, Font f, Color fg, Color bg, Color border, int x, int y, int h, double a)
+    {
+        int w = W(t, f) + 12;
+        Fill(g, Mix(bg, Bg, a), new RectangleF(x, y, w, h), h / 2f);
+        if (border != Color.Empty) Stroke(g, Mix(border, Bg, a), new RectangleF(x + 0.5f, y + 0.5f, w - 1, h - 1), h / 2f);
+        TextRenderer.DrawText(g, t, f, new Rectangle(x, y, w, h), Mix(fg, Bg, a), C);
+        return w;
+    }
+    public static int PillWidth(string t, Font f) { return W(t, f) + 12; }
+    // Pastille carree avec l'initiale du perso.
+    public static void Dot(Graphics g, string name, int x, int y, double a)
+    {
+        Color c = CharColor(name); Fill(g, Mix(c, Bg, a), new RectangleF(x, y, 17, 17), 5);
+        TextRenderer.DrawText(g, name.Length > 0 ? name.Substring(0, 1).ToUpper() : "?", Initial, new Rectangle(x, y, 17, 17), Bg, C);
+    }
+    public static void Frame(Graphics g, Control c)
+    {
+        g.Clear(Bg);
+        using (Pen p = new Pen(Line)) g.DrawRectangle(p, 0, 0, c.Width - 1, c.Height - 1);
+    }
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+    public static void Rounded(IntPtr h) { try { int v = 2; DwmSetWindowAttribute(h, 33, ref v, 4); } catch { } }
+    public static Rectangle Str(Graphics g, string t, Font f, int x, int y, int w, int h, Color c, TextFormatFlags fl) { Rectangle r = new Rectangle(x, y, w, h); TextRenderer.DrawText(g, t, f, r, c, fl); return r; }
+}
+
 // Petite fenetre par-dessus le jeu : ne prend jamais le focus, se deplace a la souris.
 public class MeterForm : Form
 {
@@ -1244,15 +1388,19 @@ public class MeterForm : Form
         ex = s.MClick ? (ex | 0x20 | 0x80000) : (ex & ~0x20);
         SetWindowLong(Handle, -20, ex);
     }
-    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); ApplyStyle(); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); ApplyStyle(); Hud.Rounded(Handle); }
 
+    public static Func<string, bool> OwnTest = n => false;
+    // Apercu (onglet Compteur) : fige l'animation et affiche directement les valeurs finales.
+    public void Freeze() { if (tm != null) tm.Stop(); if (at != null) at.Stop(); }
+    public void Snap() { hV = -1; an.Clear(); Rebuild(); if (at != null) at.Stop(); Invalidate(); }
     public MeterForm(Meter m, Settings set, WakfuFocusApp owner)
     {
         meter = m; s = set; app = owner;
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-        BackColor = Theme.Bg; Opacity = s.MOpacity / 100.0; DoubleBuffered = true; Font = new Font("Segoe UI", 9f);
+        BackColor = Hud.Bg; Opacity = s.MOpacity / 100.0; DoubleBuffered = true; Font = new Font("Segoe UI", 9f);
         small = new Font("Segoe UI", 8f); bold = new Font("Segoe UI", 9.5f, FontStyle.Bold); smallBold = new Font("Segoe UI", 8f, FontStyle.Bold);
-        Size = new Size(390, 56);
+        Size = new Size(340, 60);
         Rectangle wa = Screen.PrimaryScreen.WorkingArea;
         Point loc = new Point(s.MeterX, s.MeterY);
         bool ok = false; foreach (Screen sc in Screen.AllScreens) if (sc.WorkingArea.Contains(loc)) ok = true;
@@ -1266,6 +1414,7 @@ public class MeterForm : Form
         AddOpt(show.DropDownItems, "XP par heure", delegate { return s.MXp; }, delegate (bool v) { s.MXp = v; });
         AddOpt(show.DropDownItems, "Kamas", delegate { return s.MKamas; }, delegate (bool v) { s.MKamas = v; });
         AddOpt(show.DropDownItems, "Butin", delegate { return s.MLoot; }, delegate (bool v) { s.MLoot = v; });
+        AddOpt(show.DropDownItems, "Kamas : compter aussi ventes et achats (solde)", delegate { return s.MKamasAll; }, delegate (bool v) { s.MKamasAll = v; meter.KamasAll = v; });
         show.DropDownItems.Add(new ToolStripSeparator());
         AddOpt(show.DropDownItems, "D\u00e9g\u00e2ts re\u00e7us", delegate { return s.MTaken; }, delegate (bool v) { s.MTaken = v; });
         AddOpt(show.DropDownItems, "Soins donn\u00e9s", delegate { return s.MHeal; }, delegate (bool v) { s.MHeal = v; });
@@ -1309,148 +1458,208 @@ public class MeterForm : Form
         cm.Add(it);
     }
 
+    // Valeurs affichees (animees) : chaque nombre glisse vers sa cible, chaque ligne vers sa place.
+    class Anim { public double V, T, Y, TY, A; public bool Fresh = true; }
+    Dictionary<string, Anim> an = new Dictionary<string, Anim>();
+    double teamV, teamT, kamV, hV = -1; int hT = 60; System.Windows.Forms.Timer at; DateTime lastAnim = DateTime.UtcNow;
+    long kam, lootTotal; double kamHours; bool showKam, showLoot, dmgOn = true, fightOn; string dur = "";
+    List<KeyValuePair<string, long>> loots = new List<KeyValuePair<string, long>>();
+    const int Pad = 12, RowH = 30, HeadH = 62;
+
     void Rebuild()
     {
         if (!Visible && IsHandleCreated) return;
         bool a, e, d; List<MeterRow> r = meter.Snapshot(s.MSession, out a, out e, out d);
-        if (!s.MFoes) r.RemoveAll(x => !app.IsOwnChar(x.Name));
+        if (!s.MFoes) r.RemoveAll(x => !(app != null ? app.IsOwnChar(x.Name) : OwnTest(x.Name)));
         if (r.Count > 10) r.RemoveRange(10, r.Count - 10);
         bool outF = s.MHideOut && !a && (DateTime.UtcNow - meter.LastEnd).TotalSeconds > 20;
         rows = s.MDmg && !outF ? r : new List<MeterRow>();
         xps = s.MXp && !outF ? meter.XpSnapshot(out xpHours) : new List<XpRow>();
-        dmgOn = s.MDmg && !outF;
-        if (xps.Count > 8) xps.RemoveRange(8, xps.Count - 8);
+        dmgOn = s.MDmg && !outF; fightOn = a;
         long items = 0; kam = meter.KamasSnapshot(out kamHours, out loots, out items);
         if (!s.MLoot) loots = new List<KeyValuePair<string, long>>();
         if (!s.MLootCommon) loots.RemoveAll(x => { GameData.Info g = GameData.Get(x.Key); return g != null && g.Rarity <= 1 && !g.Equip; });
         loots.Sort((x, y) => { GameData.Info gx = GameData.Get(x.Key), gy = GameData.Get(y.Key); int rx = gx == null ? 0 : gx.Rarity, ry = gy == null ? 0 : gy.Rarity; if (rx >= 4 || ry >= 4) { int c = ry.CompareTo(rx); if (c != 0) return c; } return y.Value.CompareTo(x.Value); });
-        if (loots.Count > 4) loots.RemoveRange(4, loots.Count - 4);
+        if (loots.Count > 6) loots.RemoveRange(6, loots.Count - 6);
         showKam = s.MKamas; showLoot = s.MLoot; lootTotal = items;
-        state = (s.MSession ? "total de la session" : a ? "combat en cours" : e ? "combat terminé" : meter.LogPath == null ? "journal Wakfu introuvable" : "en attente") + (d && (a || e) ? "  ·  2 clients" : "");
-        int h = dmgOn ? 34 + (rows.Count == 0 ? 22 : 0) : 2;
-        foreach (MeterRow x in rows) h += 22 + (x.Name == expanded ? x.TopSpells().Count * 17 + 3 : 0);
-        if (xps.Count > 0) h += 26 + xps.Count * 18;
-        if (showKam) h += 26 + 18;
-        if (showLoot) h += 26 + Math.Max(1, loots.Count) * 17;
-        if (h < 32) h = 32;
-        if (Height != h) Height = h;
-        Invalidate();
+        if (a) { TimeSpan ts = meter.Now - meter.FightStart; dur = ts.TotalSeconds > 0 && ts.TotalHours < 5 ? ((int)ts.TotalMinutes) + ":" + ts.Seconds.ToString("00") : ""; } else dur = "";
+        state = s.MSession ? (a ? "Session \u00b7 en combat" : "Session") : a ? "Combat en cours" + (dur.Length > 0 ? " · " + dur : "") : e ? "Combat terminé" : meter.LogPath == null ? "Journal Wakfu introuvable" : "En attente";
+        dual = d && (a || e);
+        // cibles de l'animation
+        int yy = dmgOn ? HeadH : 34; teamT = 0;
+        HashSet<string> keep = new HashSet<string>();
+        foreach (MeterRow x in rows)
+        {
+            Anim m; if (!an.TryGetValue(x.Name, out m)) { m = new Anim(); m.Y = yy; an[x.Name] = m; }
+            m.T = x.Dmg; m.TY = yy; keep.Add(x.Name); if (app != null ? app.IsOwnChar(x.Name) : OwnTest(x.Name)) teamT += x.Dmg;
+            yy += RowH + (x.Name == expanded ? x.TopSpells().Count * 16 + 4 : 0);
+        }
+        foreach (string k in new List<string>(an.Keys)) if (!keep.Contains(k)) an.Remove(k);
+        if (dmgOn && rows.Count == 0) yy += 24;
+        if (showKam || xps.Count > 0) yy += 4 + 42;
+        if (showLoot) yy += 8 + 16 + LootHeight();
+        if (!dmgOn && !showKam && xps.Count == 0 && !showLoot) yy = 40;
+        hT = yy + Pad - 2;
+        if (hV < 0) { hV = hT; Height = hT; teamV = teamT; kamV = kam; foreach (Anim m in an.Values) { m.V = m.T; m.Y = m.TY; m.A = 1; } }
+        StartAnim();
+    }
+    bool dual; Rectangle tgCombat, tgSession;
+
+    int LootHeight()
+    {
+        if (loots.Count == 0) return 18;
+        int x = Pad, lines = 1;
+        foreach (KeyValuePair<string, long> kv in loots) { int w = Hud.PillWidth(LootText(kv), Hud.Small); if (x + w > Width - Pad && x > Pad) { lines++; x = Pad; } x += w + 5; }
+        return lines * 24 - 4;
+    }
+    string LootText(KeyValuePair<string, long> kv)
+    {
+        GameData.Info gi = GameData.Get(kv.Key);
+        string extra = gi == null ? "" : gi.Equip && gi.Level > 0 ? " · niv " + gi.Level : (s.MLootUses && gi.Uses.Length > 0 ? " · " + gi.Uses.Split(',')[0].Split('×')[0].Trim() : "");
+        return kv.Key + extra + "  ×" + kv.Value.ToString("#,0", Hud.Nfi);
     }
 
-    long kam, lootTotal; double kamHours; bool showKam, showLoot, dmgOn = true; List<KeyValuePair<string, long>> loots = new List<KeyValuePair<string, long>>();
-
-    static string Short(double v) { return v >= 1e6 ? (v / 1e6).ToString("0.0", Nfi) + " M" : v >= 1e3 ? (v / 1e3).ToString("0", Nfi) + " k" : v.ToString("0", Nfi); }
-    static string Dur(double hours) { if (hours >= 100) return "+100 h"; int m = (int)Math.Ceiling(hours * 60); return m >= 60 ? (m / 60) + " h " + (m % 60).ToString("00") : m + " min"; }
+    void StartAnim()
+    {
+        if (at == null) { at = new System.Windows.Forms.Timer(); at.Interval = 15; at.Tick += delegate { Step(); }; }
+        lastAnim = DateTime.UtcNow; if (!at.Enabled) at.Start();
+        Invalidate();
+    }
+    // Une image de l'animation : rapprochement exponentiel (rapide au debut, doux a l'arrivee).
+    public void Step()
+    {
+        double dt = Math.Min(0.1, Math.Max(0.001, (DateTime.UtcNow - lastAnim).TotalSeconds)); lastAnim = DateTime.UtcNow;
+        double k = 1 - Math.Exp(-dt / 0.11), ka = dt / 0.25;
+        bool busy = false;
+        foreach (Anim m in an.Values)
+        {
+            m.V = Near(m.V, m.T, k, 0.5, ref busy); m.Y = Near(m.Y, m.TY, k * 1.2, 0.3, ref busy);
+            if (m.A < 1) { m.A = Math.Min(1, m.A + ka); busy = true; }
+        }
+        teamV = Near(teamV, teamT, k, 0.5, ref busy); kamV = Near(kamV, kam, k, 0.5, ref busy);
+        hV = Near(hV, hT, k * 1.4, 0.4, ref busy);
+        int h = (int)Math.Round(hV); if (Height != h) Height = h;
+        Invalidate();
+        if (!busy && at != null) at.Stop();
+    }
+    static double Near(double v, double t, double k, double eps, ref bool busy) { if (Math.Abs(t - v) <= eps) return t; busy = true; return v + (t - v) * k; }
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        Graphics g = e.Graphics;
-        TextFormatFlags L = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix, R = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
-        using (LinearGradientBrush br = new LinearGradientBrush(new Rectangle(0, 0, Width, 3), Theme.Gold, Theme.Accent, 0f)) g.FillRectangle(br, 0, 0, Width, 3);
-        using (Pen p = new Pen(Color.FromArgb(70, 110, 150))) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
-        int y = 2;
-        if (!dmgOn && xps.Count == 0 && !showKam && !showLoot) TextRenderer.DrawText(g, "Rien \u00e0 afficher : clic droit pour choisir", small, new Point(8, 9), Theme.Muted);
-        if (dmgOn) {
-        if (Theme.GlyphFont != null) TextRenderer.DrawText(g, "\uE945", Theme.GlyphFont, new Rectangle(6, 6, 18, 20), Color.FromArgb(255, 190, 90), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        TextRenderer.DrawText(g, "D\u00e9g\u00e2ts", bold, new Point(Theme.GlyphFont != null ? 25 : 7, 7), Theme.Text);
-        TextRenderer.DrawText(g, state, small, new Rectangle(80, 8, Width - 88, 18), Theme.Muted, R);
-        y = 30; long max = 1; rowY.Clear();
-        foreach (MeterRow r in rows) if (r.Dmg > max) max = r.Dmg;
-        if (rows.Count == 0) { TextRenderer.DrawText(g, "Lance un combat…", small, new Point(8, y + 2), Theme.Muted); y += 22; }
-        foreach (MeterRow r in rows)
+        Graphics g = e.Graphics; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        Hud.Frame(g, this);
+        int W = Width;
+        if (!dmgOn && !showKam && xps.Count == 0 && !showLoot) { Hud.Str(g, "Rien à afficher : clic droit pour choisir", Hud.Small, Pad, 10, W - 2 * Pad, 20, Hud.Muted, Hud.L); return; }
+        int y;
+        // en-tete : etat + total de l'equipe en grand
+        Color stc = fightOn ? Hud.Mint : Hud.Muted;
+        string st = Hud.Caps(state); int sw = Hud.W(st, Hud.Cap);
+        Hud.Str(g, st, Hud.Cap, Pad, 9, W - 2 * Pad - 120, 14, stc, Hud.L);
+        if (dual) Hud.Str(g, Hud.Caps("\u00b7 2 clients"), Hud.Cap, Pad + Math.Min(sw, W - 2 * Pad - 120) + 6, 9, 90, 14, Hud.Muted, Hud.L);
+        // bascule Combat / Session (clic)
+        { string a1 = "Combat", a2 = "Session"; int w1 = Hud.W(a1, Hud.Small) + 14, w2 = Hud.W(a2, Hud.Small) + 14, x0 = W - Pad - w1 - w2 - 4, ty = 6;
+          tgCombat = new Rectangle(x0 + 2, ty + 2, w1, 16); tgSession = new Rectangle(x0 + 2 + w1, ty + 2, w2, 16);
+          Hud.Fill(g, Hud.Track, new RectangleF(x0, ty, w1 + w2 + 4, 20), 10);
+          Rectangle on = s.MSession ? tgSession : tgCombat; Hud.Fill(g, Color.FromArgb(52, 59, 76), on, 8);
+          Hud.Str(g, a1, Hud.Small, tgCombat.X, tgCombat.Y, tgCombat.Width, tgCombat.Height, s.MSession ? Hud.Muted : Hud.Text, Hud.C);
+          Hud.Str(g, a2, Hud.Small, tgSession.X, tgSession.Y, tgSession.Width, tgSession.Height, s.MSession ? Hud.Text : Hud.Muted, Hud.C); }
+        rowY.Clear();
+        if (dmgOn)
         {
-            rowY.Add(new KeyValuePair<int, string>(y, r.Name));
-            bool own = app.IsOwnChar(r.Name);
-            int w = (int)((Width - 16) * r.Dmg / max);
-            using (Brush b = new SolidBrush(own ? Color.FromArgb(24, 120, 160) : Color.FromArgb(110, 40, 80))) g.FillRectangle(b, 8, y, Math.Max(w, 2), 19);
-            List<string> eg = new List<string>(); List<Color> ec = new List<Color>(); List<long> ev = new List<long>();
-            if (s.MSummon && r.SumDmg > 0) { eg.Add(""); ec.Add(Color.FromArgb(190, 165, 255)); ev.Add(r.SumDmg); }
-            if (s.MTaken && r.Taken > 0) { eg.Add(""); ec.Add(Color.FromArgb(255, 125, 125)); ev.Add(r.Taken); }
-            if (s.MHeal && r.Heal > 0) { eg.Add(""); ec.Add(Color.FromArgb(120, 230, 150)); ev.Add(r.Heal); }
-            if (s.MArmor && r.Armor > 0) { eg.Add(""); ec.Add(Color.FromArgb(240, 200, 110)); ev.Add(r.Armor); }
-            Font gfnt = Theme.SmallGlyph; int xr = Width - 106;
-            for (int k = eg.Count - 1; k >= 0; k--)
+            Hud.Str(g, Hud.N(teamV), Hud.Big, Pad - 2, 22, 200, 32, Hud.Text, Hud.L);
+            Hud.Str(g, Hud.Caps("dégâts équipe"), Hud.Cap, W - Pad - 120, 34, 120, 14, Hud.Muted, Hud.R);
+            if (rows.Count == 0) Hud.Str(g, "Lance un combat…", Hud.Small, Pad, HeadH, W - 2 * Pad, 20, Hud.Muted, Hud.L);
+            double max = 1; foreach (Anim m in an.Values) if (m.V > max) max = m.V;
+            foreach (MeterRow r in rows)
             {
-                string v = ev[k].ToString("#,0", Nfi); int tw = TextRenderer.MeasureText(v, small).Width;
-                xr -= tw; TextRenderer.DrawText(g, v, small, new Rectangle(xr, y, tw, 19), ec[k], R);
-                if (gfnt != null) { xr -= 15; TextRenderer.DrawText(g, eg[k], gfnt, new Rectangle(xr, y, 15, 19), ec[k], TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter); }
-                xr -= 8;
-            }
-            TextRenderer.DrawText(g, r.Name, Font, new Rectangle(11, y, Math.Max(20, xr - 11), 19), Theme.Text, L);
-            if (gfnt != null) TextRenderer.DrawText(g, "", gfnt, new Rectangle(Width - 102, y, 15, 19), Color.FromArgb(255, 190, 90), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            TextRenderer.DrawText(g, r.Dmg.ToString("#,0", Nfi), Font, new Rectangle(Width - 86, y, 78, 19), Theme.Text, R);
-            y += 22;
-            if (r.Name == expanded)
-            {
-                foreach (KeyValuePair<string, long> kv in r.TopSpells())
+                Anim m; if (!an.TryGetValue(r.Name, out m)) continue;
+                double a = Hud.Ease(m.A); int ry = (int)Math.Round(m.Y), dx = (int)((1 - a) * 14);
+                rowY.Add(new KeyValuePair<int, string>(ry, r.Name));
+                bool own = app != null ? app.IsOwnChar(r.Name) : OwnTest(r.Name);
+                Color cc = own ? Hud.CharColor(r.Name) : Color.FromArgb(96, 102, 118);
+                if (own) Hud.Dot(g, r.Name, Pad + dx, ry, a);
+                else { Hud.Stroke(g, Hud.Mix(cc, Hud.Bg, a), new RectangleF(Pad + dx + 0.5f, ry + 0.5f, 16, 16), 5); Hud.Str(g, r.Name.Length > 0 ? r.Name.Substring(0, 1).ToUpper() : "?", Hud.Initial, Pad + dx, ry, 17, 17, Hud.Mix(Hud.Muted, Hud.Bg, a), Hud.C); }
+                // valeur a droite, pastilles soins / armure / invocations / recus a sa gauche
+                string val = Hud.N(m.V); int vw = Hud.W(val, Hud.Num);
+                Hud.Str(g, val, Hud.Num, W - Pad - vw - 2, ry, vw + 2, 17, Hud.Mix(Hud.Text, Hud.Bg, a), Hud.R);
+                int xr = W - Pad - vw - 8;
+                List<KeyValuePair<string, Color[]>> pills = new List<KeyValuePair<string, Color[]>>();
+                if (s.MHeal && r.Heal > 0) pills.Add(new KeyValuePair<string, Color[]>("♥ " + Hud.Short(r.Heal), new[] { Hud.Pink, Hud.PinkBg }));
+                if (s.MArmor && r.Armor > 0) pills.Add(new KeyValuePair<string, Color[]>("⛨ " + Hud.Short(r.Armor), new[] { Hud.Mint, Hud.MintBg }));
+                if (s.MSummon && r.SumDmg > 0) pills.Add(new KeyValuePair<string, Color[]>("✦ " + Hud.Short(r.SumDmg), new[] { Hud.Lilac, Hud.LilacBg }));
+                if (s.MTaken && r.Taken > 0) pills.Add(new KeyValuePair<string, Color[]>("↓ " + Hud.Short(r.Taken), new[] { Hud.Red, Hud.RedBg }));
+                int nameX = Pad + 24 + dx, nameW = NameW(r.Name);
+                for (int i = pills.Count - 1; i >= 0; i--)
                 {
-                    TextRenderer.DrawText(g, kv.Key, small, new Rectangle(24, y, Width - 170, 16), Theme.Muted, L);
-                    TextRenderer.DrawText(g, kv.Value.ToString("#,0", Nfi) + "   " + (r.Dmg > 0 ? (100 * kv.Value / r.Dmg) : 0) + " %", small, new Rectangle(Width - 150, y, 142, 16), Theme.Muted, R);
-                    y += 17;
+                    int pw = Hud.PillWidth(pills[i].Key, Hud.Small);
+                    if (xr - pw < nameX + Math.Min(nameW, 70) + 6) break;
+                    xr -= pw; Hud.Pill(g, pills[i].Key, Hud.Small, pills[i].Value[0], pills[i].Value[1], Color.Empty, xr, ry + 1, 16, a); xr -= 4;
                 }
-                y += 3;
+                Hud.Str(g, r.Name, Hud.Name, nameX, ry, Math.Max(20, xr - nameX - 4), 17, Hud.Mix(own ? Hud.Text : Hud.Muted, Hud.Bg, a), Hud.L);
+                // barre fine
+                float bw = W - 2 * Pad, fw = (float)(bw * Math.Max(0, m.V) / max);
+                Hud.Fill(g, Hud.Track, new RectangleF(Pad, ry + 21, bw, 4), 2);
+                if (fw > 1) Hud.Fill(g, Hud.Mix(cc, Hud.Bg, a), new RectangleF(Pad, ry + 21, Math.Max(4, fw), 4), 2);
+                if (r.Name == expanded)
+                {
+                    int sy = ry + RowH;
+                    foreach (KeyValuePair<string, long> kv in r.TopSpells())
+                    {
+                        Hud.Str(g, kv.Key, Hud.Small, Pad + 24, sy, W - 2 * Pad - 120, 15, Hud.Muted, Hud.L);
+                        Hud.Str(g, Hud.N(kv.Value) + "   " + (r.Dmg > 0 ? (100 * kv.Value / r.Dmg) : 0) + " %", Hud.Small, W - Pad - 110, sy, 110, 15, Hud.Muted, Hud.R);
+                        sy += 16;
+                    }
+                }
             }
+            y = HeadH; foreach (MeterRow r in rows) y += RowH + (r.Name == expanded ? r.TopSpells().Count * 16 + 4 : 0);
+            if (rows.Count == 0) y += 24;
         }
-        }
-        else rowY.Clear();
-        if (xps.Count > 0)
+        else y = 30;
+        // cartes kamas / XP
+        if (showKam || xps.Count > 0)
         {
-            y += 4;
-            using (Pen p = new Pen(Color.FromArgb(50, 60, 90))) g.DrawLine(p, 8, y, Width - 9, y);
-            if (Theme.SmallGlyph != null) TextRenderer.DrawText(g, "\uE734", Theme.SmallGlyph, new Rectangle(7, y + 3, 15, 17), Theme.Gold, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            TextRenderer.DrawText(g, "XP par heure", smallBold, new Rectangle(Theme.SmallGlyph != null ? 23 : 8, y + 3, 120, 17), Theme.Gold, L);
-            TextRenderer.DrawText(g, "depuis " + Dur(xpHours), small, new Rectangle(130, y + 3, Width - 138, 17), Theme.Muted, R);
-            y += 22;
-            foreach (XpRow x in xps)
+            y += 4; int n = (showKam ? 1 : 0) + (xps.Count > 0 ? 1 : 0), cw = (W - 2 * Pad - (n - 1) * 6) / n, cx = Pad;
+            if (showKam)
             {
-                double rate = xpHours > 1.0 / 120 ? x.Gained / xpHours : 0;
-                string t = (rate > 0 ? Short(rate) + "/h" : "—") + (rate > 0 && x.Remaining > 0 ? "   ·   niveau dans " + Dur(x.Remaining / rate) : "");
-                TextRenderer.DrawText(g, x.Name, small, new Rectangle(11, y, 130, 17), Theme.Text, L);
-                TextRenderer.DrawText(g, t, small, new Rectangle(140, y, Width - 148, 17), Theme.Muted, R);
-                y += 18;
+                Card(g, cx, y, cw, s.MKamasAll ? "Kamas \u00b7 solde" : "Kamas \u00b7 combats");
+                double kr = kamHours > 1.0 / 120 ? kam / kamHours : 0; string v = Hud.N(kamV);
+                Hud.Str(g, v, Hud.Mid, cx + 8, y + 19, cw - 16, 18, Hud.Gold, Hud.L);
+                if (kr > 0) Hud.Str(g, Hud.Short(kr) + "/h", Hud.Small, cx + 8, y + 19, cw - 16, 18, Hud.Muted, Hud.R);
+                cx += cw + 6;
             }
+            if (xps.Count > 0)
+            {
+                Card(g, cx, y, cw, "XP / heure");
+                double tot = 0, best = double.MaxValue; foreach (XpRow x in xps) { double rate = xpHours > 1.0 / 120 ? x.Gained / xpHours : 0; tot += rate; if (rate > 0 && x.Remaining > 0) best = Math.Min(best, x.Remaining / rate); }
+                Hud.Str(g, tot > 0 ? Hud.Short(tot) : "—", Hud.Mid, cx + 8, y + 19, cw - 16, 18, Hud.Violet, Hud.L);
+                if (best < 1000) Hud.Str(g, "niv. dans " + Dur(best), Hud.Small, cx + 8, y + 19, cw - 16, 18, Hud.Muted, Hud.R);
+            }
+            y += 42;
         }
-        if (showKam)
-        {
-            Color gold = Color.FromArgb(240, 200, 110);
-            Section(g, ref y, gold, "Kamas", "depuis " + Dur(kamHours), 0);
-            double kr = kamHours > 1.0 / 120 ? kam / kamHours : 0;
-            TextRenderer.DrawText(g, kam.ToString("#,0", Nfi), Font, new Rectangle(11, y, 180, 17), Theme.Text, L);
-            TextRenderer.DrawText(g, kr > 0 ? Short(kr) + " / h" : "\u2014", small, new Rectangle(160, y, Width - 168, 17), gold, R);
-            y += 18;
-        }
+        // butin : pastilles colorees selon la rarete
         if (showLoot)
         {
-            Color green = Color.FromArgb(120, 230, 150);
-            Section(g, ref y, green, "Butin", lootTotal.ToString("#,0", Nfi) + " objets", 1);
-            if (loots.Count == 0) { TextRenderer.DrawText(g, "Rien ramass\u00e9 pour l'instant", small, new Rectangle(24, y, Width - 40, 16), Theme.Muted, L); y += 17; }
+            y += 8;
+            Hud.Str(g, Hud.Caps("butin · " + lootTotal.ToString("#,0", Hud.Nfi)), Hud.Cap, Pad, y, W - 2 * Pad, 14, Hud.Muted, Hud.L); y += 16;
+            if (loots.Count == 0) Hud.Str(g, "Rien ramassé pour l'instant", Hud.Small, Pad, y, W - 2 * Pad, 18, Hud.Muted, Hud.L);
+            int x = Pad;
             foreach (KeyValuePair<string, long> kv in loots)
             {
-                GameData.Info gi = GameData.Get(kv.Key);
-                Color nc = gi != null ? GameData.RarityColor(gi.Rarity) : Theme.Text;
-                string extra = gi == null ? "" : gi.Equip && gi.Level > 0 ? "niv " + gi.Level : (s.MLootUses && gi.Uses.Length > 0 ? gi.Uses.Split(',')[0].Split('\u00d7')[0].Trim() : "");
-                int nw = TextRenderer.MeasureText(kv.Key, small).Width;
-                TextRenderer.DrawText(g, kv.Key, small, new Rectangle(24, y, Math.Min(nw + 4, Width - 110), 16), nc, L);
-                if (extra.Length > 0 && nw + 34 < Width - 110) TextRenderer.DrawText(g, "\u00b7 " + extra, small, new Rectangle(24 + nw + 6, y, Width - 110 - nw - 6, 16), Theme.Muted, L);
-                TextRenderer.DrawText(g, "\u00d7 " + kv.Value.ToString("#,0", Nfi), small, new Rectangle(Width - 90, y, 82, 16), Theme.Muted, R);
-                y += 17;
+                GameData.Info gi = GameData.Get(kv.Key); Color nc = gi != null ? GameData.RarityColor(gi.Rarity) : Hud.Text;
+                string t = LootText(kv); int w = Hud.PillWidth(t, Hud.Small);
+                if (x + w > W - Pad && x > Pad) { x = Pad; y += 24; }
+                Hud.Pill(g, t, Hud.Small, nc, Hud.Chip, Hud.Mix(nc, Hud.Bg, 0.35), x, y, 20, 1); x += w + 5;
             }
         }
     }
-
-    // En-tete de section : trait, pastille (rond = kamas, carre = butin), titre et info a droite.
-    void Section(Graphics g, ref int y, Color c, string title, string info, int shape)
+    int NameW(string t) { return Hud.W(t, Hud.Name); }
+    void Card(Graphics g, int x, int y, int w, string cap)
     {
-        TextFormatFlags L = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix, R = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
-        y += 4;
-        using (Pen p = new Pen(Color.FromArgb(50, 60, 90))) g.DrawLine(p, 8, y, Width - 9, y);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (Brush b = new SolidBrush(c)) { if (shape == 0) g.FillEllipse(b, 9, y + 6, 11, 11); else g.FillRectangle(b, 10, y + 7, 9, 9); }
-        g.SmoothingMode = SmoothingMode.Default;
-        TextRenderer.DrawText(g, title, smallBold, new Rectangle(23, y + 3, 140, 17), c, L);
-        TextRenderer.DrawText(g, info, small, new Rectangle(160, y + 3, Width - 168, 17), Theme.Muted, R);
-        y += 22;
+        Hud.Fill(g, Hud.Chip, new RectangleF(x, y, w, 40), 7); Hud.Stroke(g, Hud.Line, new RectangleF(x + 0.5f, y + 0.5f, w - 1, 39), 7);
+        Hud.Str(g, Hud.Caps(cap), Hud.Cap, x + 8, y + 5, w - 16, 13, Hud.Muted, Hud.L);
     }
+
+    static string Dur(double hours) { if (hours >= 100) return "+100 h"; int m = (int)Math.Ceiling(hours * 60); return m >= 60 ? (m / 60) + " h " + (m % 60).ToString("00") : m + " min"; }
 
     protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { drag = true; moved = false; dragFrom = e.Location; } base.OnMouseDown(e); }
     protected override void OnMouseMove(MouseEventArgs e)
@@ -1468,9 +1677,14 @@ public class MeterForm : Form
         {
             drag = false;
             if (moved) { s.MeterX = Left; s.MeterY = Top; s.Save(); }
+            else if (tgCombat.Contains(e.Location) || tgSession.Contains(e.Location))
+            {
+                bool ses = tgSession.Contains(e.Location);
+                if (s.MSession != ses) { s.MSession = ses; s.Save(); an.Clear(); hV = Height; Rebuild(); }
+            }
             else
             {   // clic sur un perso : ouvre ou ferme le detail par sort
-                foreach (KeyValuePair<int, string> kv in rowY) if (e.Y >= kv.Key && e.Y < kv.Key + 22) { expanded = expanded == kv.Value ? null : kv.Value; Rebuild(); break; }
+                foreach (KeyValuePair<int, string> kv in rowY) if (e.Y >= kv.Key - 4 && e.Y < kv.Key + RowH - 4) { expanded = expanded == kv.Value ? null : kv.Value; Rebuild(); break; }
             }
         }
         base.OnMouseUp(e);
@@ -1480,7 +1694,7 @@ public class MeterForm : Form
 // Notification maison : en haut au centre de l'ecran du jeu, ou a cote du compteur.
 public class ToastForm : Form
 {
-    string title, text; Color tint; System.Windows.Forms.Timer t; int life, ms; Font bold, small;
+    string title, text; Color tint; System.Windows.Forms.Timer t; int life, ms, baseTop = int.MinValue; DateTime born = DateTime.UtcNow; double fade = 1;
     public string Url;
     protected override bool ShowWithoutActivation { get { return true; } }
     protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80 | 0x8; return cp; } }
@@ -1488,121 +1702,350 @@ public class ToastForm : Form
     {
         title = ti; text = tx; tint = c; ms = Math.Max(1500, durMs);
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-        BackColor = Theme.Bg; Opacity = 0.96; DoubleBuffered = true; Cursor = Cursors.Hand;
-        bold = new Font("Segoe UI", 9.5f, FontStyle.Bold); small = new Font("Segoe UI", 9f);
-        int w = 380; Size sz = TextRenderer.MeasureText(text, small, new Size(w - 52, 400), TextFormatFlags.WordBreak);
-        Size = new Size(w, 40 + Math.Min(120, sz.Height) + 12);
-        Click += delegate { if (Url != null) { try { Process.Start(Url); } catch { } } Close(); };
-        t = new System.Windows.Forms.Timer(); t.Interval = 100;
-        t.Tick += delegate { if (Bounds.Contains(Cursor.Position)) { life = 0; Opacity = 0.96; return; } life += 100; if (life > ms) Opacity -= 0.1; if (Opacity <= 0.05) { t.Stop(); Close(); } };
+        BackColor = Hud.Bg; Opacity = 0; DoubleBuffered = true; Cursor = Cursors.Hand;
+        int w = 360; Size sz = TextRenderer.MeasureText(text, Hud.Name, new Size(w - 52, 400), TextFormatFlags.WordBreak);
+        Size = new Size(w, 38 + Math.Min(120, sz.Height) + 12);
+        Click += delegate { if (Url != null) { try { Process.Start(Url); } catch { } } life = ms + 1; };
+        t = new System.Windows.Forms.Timer(); t.Interval = 15;
+        t.Tick += delegate
+        {
+            double a = Hud.Ease((DateTime.UtcNow - born).TotalMilliseconds / 240.0);
+            if (baseTop != int.MinValue) { int top = baseTop - (int)Math.Round((1 - a) * 12); if (Top != top) Top = top; }
+            if (Bounds.Contains(Cursor.Position) && life <= ms) { life = 0; fade = 1; }
+            else life += t.Interval;
+            if (life > ms) fade -= 0.06;
+            Opacity = 0.97 * a * Math.Max(0, fade);
+            if (fade <= 0.02) { t.Stop(); Close(); }
+        };
         t.Start();
     }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Hud.Rounded(Handle); }
+    protected override void OnShown(EventArgs e) { base.OnShown(e); baseTop = Top; Top = baseTop - 12; }
     protected override void OnPaint(PaintEventArgs e)
     {
-        Graphics g = e.Graphics;
-        using (LinearGradientBrush br = new LinearGradientBrush(new Rectangle(0, 0, Width, 3), tint, Theme.Accent, 0f)) g.FillRectangle(br, 0, 0, Width, 3);
-        using (Pen p = new Pen(Color.FromArgb(70, 110, 150))) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
-        g.SmoothingMode = SmoothingMode.AntiAlias; using (Brush b = new SolidBrush(tint)) g.FillEllipse(b, 14, 16, 12, 12); g.SmoothingMode = SmoothingMode.Default;
-        TextRenderer.DrawText(g, title, bold, new Rectangle(36, 10, Width - 46, 24), Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        TextRenderer.DrawText(g, text, small, new Rectangle(36, 36, Width - 48, Height - 44), Theme.Muted, TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        Graphics g = e.Graphics; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        Hud.Frame(g, this);
+        Hud.Fill(g, tint, new RectangleF(14, 14, 10, 10), 5);
+        Hud.Str(g, title, Hud.Mid, 34, 8, Width - 44, 22, Hud.Text, Hud.L | TextFormatFlags.EndEllipsis);
+        TextRenderer.DrawText(g, text, Hud.Name, new Rectangle(34, 32, Width - 46, Height - 38), Hud.Muted, TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
 }
 
 public class SummaryForm : Form
 {
-    FightRecord f; System.Windows.Forms.Timer t; Font small, bold; int life = 0;
-    static readonly System.Globalization.NumberFormatInfo Nfi = new System.Globalization.NumberFormatInfo { NumberGroupSeparator = " ", NumberDecimalSeparator = "," };
+    FightRecord f; System.Windows.Forms.Timer t; int life = 0, baseTop = int.MinValue, secs; DateTime born; bool closing; double fade = 1;
+    const int Pad = 12, RowH = 28;
     protected override bool ShowWithoutActivation { get { return true; } }
     protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80 | 0x8; return cp; } }
     public static string Dur(int secs) { return secs >= 60 ? (secs / 60) + " min " + (secs % 60).ToString("00") : secs + " s"; }
-    public SummaryForm(FightRecord fr, int secs)
+    // Temps d'animation fige (pour les captures) ; -1 = temps reel.
+    public double FixedMs = -1;
+    public SummaryForm(FightRecord fr, int s)
     {
-        f = fr; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-        BackColor = Theme.Bg; Opacity = 0.95; DoubleBuffered = true;
-        small = new Font("Segoe UI", 8.5f); bold = new Font("Segoe UI", 10f, FontStyle.Bold);
-        int n = Math.Min(6, f.Team.Count), l = Math.Min(4, f.Loot.Count);
-        Size = new Size(320, 66 + n * 18 + 22 + (l > 0 ? 6 + l * 17 : 0));
-        Cursor = Cursors.Hand; Click += delegate { Close(); };
-        t = new System.Windows.Forms.Timer(); t.Interval = 100; t.Tick += delegate { if (secs <= 0) return; if (Bounds.Contains(Cursor.Position)) { life = 0; Opacity = 0.95; return; } life++; if (life > secs * 10) Opacity -= 0.08; if (Opacity <= 0.05) { t.Stop(); Close(); } }; t.Start();
+        f = fr; secs = s; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
+        BackColor = Hud.Bg; Opacity = 0; DoubleBuffered = true; Width = 340; Height = CalcHeight();
+        Cursor = Cursors.Hand; Click += delegate { closing = true; };
+        born = DateTime.UtcNow;
+        t = new System.Windows.Forms.Timer(); t.Interval = 15; t.Tick += delegate { Tick(); }; t.Start();
     }
-    public void Refit() { int n = Math.Min(6, f.Team.Count), l = Math.Min(4, f.Loot.Count); Height = 66 + n * 18 + 22 + (l > 0 ? 6 + l * 17 : 0); Invalidate(); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Hud.Rounded(Handle); }
+    protected override void OnShown(EventArgs e) { base.OnShown(e); baseTop = Top; Top = baseTop + 14; }
+    double Ms { get { return FixedMs >= 0 ? FixedMs : (DateTime.UtcNow - born).TotalMilliseconds; } }
+    void Tick()
+    {
+        double ms = Ms, a = Hud.Ease(ms / 260.0);
+        if (baseTop != int.MinValue) { int top = baseTop + (int)Math.Round((1 - a) * 14); if (Top != top) Top = top; }
+        if (!closing && secs > 0)
+        {
+            if (Bounds.Contains(Cursor.Position)) { life = 0; fade = 1; }
+            else if (ms > 1400) { life += t.Interval; if (life > secs * 1000) closing = true; }
+        }
+        if (closing) { fade -= 0.07; if (fade <= 0.02) { t.Stop(); Close(); return; } }
+        Opacity = 0.96 * a * fade;
+        if (ms < 1800) Invalidate();
+    }
+    int Rows { get { return Math.Min(6, f.Team.Count); } }
+    int LootH(Graphics g)
+    {
+        int n = Math.Min(6, f.Loot.Count); if (n == 0) return 0;
+        int x = Pad, lines = 1;
+        for (int i = 0; i < n; i++) { int w = Hud.PillWidth(LootText(i), Hud.Small); if (x + w > Width - Pad && x > Pad) { lines++; x = Pad; } x += w + 5; }
+        return 24 + lines * 24 - 4;
+    }
+    string LootText(int i) { return f.Loot[i].Key + "  ×" + f.Loot[i].Value.ToString("#,0", Hud.Nfi); }
+    int CalcHeight() { return 74 + Rows * RowH + (f.Loot.Count > 0 ? 8 + LootH(null) : 0) + 8; }
+    public void Refit() { Height = CalcHeight(); Invalidate(); }
     protected override void OnPaint(PaintEventArgs e)
     {
-        Graphics g = e.Graphics;
-        TextFormatFlags L = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix, R = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
-        using (LinearGradientBrush br = new LinearGradientBrush(new Rectangle(0, 0, Width, 3), Theme.Gold, Theme.Accent, 0f)) g.FillRectangle(br, 0, 0, Width, 3);
-        using (Pen p = new Pen(Color.FromArgb(70, 110, 150))) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
-        TextRenderer.DrawText(g, "Combat termin\u00e9", bold, new Rectangle(10, 8, 200, 22), Theme.Text, L);
-        TextRenderer.DrawText(g, Dur(f.Secs), small, new Rectangle(150, 8, Width - 160, 22), Theme.Muted, R);
-        int y = 34;
-        TextRenderer.DrawText(g, "D\u00e9g\u00e2ts de l'\u00e9quipe", small, new Rectangle(10, y, 180, 18), Theme.Muted, L);
-        TextRenderer.DrawText(g, f.TeamDmg.ToString("#,0", Nfi), small, new Rectangle(150, y, Width - 160, 18), Color.FromArgb(255, 190, 90), R); y += 20;
-        for (int i = 0; i < Math.Min(6, f.Team.Count); i++)
+        Graphics g = e.Graphics; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+        Hud.Frame(g, this);
+        double ms = Ms; int W = Width;
+        bool win = f.Xp > 0;
+        double cnt = Hud.Ease((ms - 120) / 900.0);
+        Hud.Str(g, Hud.Caps((win ? "victoire" : "combat terminé") + " · " + Dur(f.Secs)), Hud.Cap, Pad, 9, W - 2 * Pad, 14, win ? Hud.Mint : Hud.Muted, Hud.L);
+        Hud.Str(g, Hud.N(f.TeamDmg * cnt), Hud.Big, Pad - 2, 22, 200, 30, Hud.Text, Hud.L);
+        Hud.Str(g, Hud.Caps("dégâts de l'équipe"), Hud.Cap, Pad, 52, 200, 14, Hud.Muted, Hud.L);
+        if (f.Xp > 0) Hud.Str(g, "+" + Hud.Short(f.Xp * cnt) + " XP", Hud.Mid, W - Pad - 150, 22, 150, 18, Hud.Violet, Hud.R);
+        Hud.Str(g, "+" + Hud.N(f.Kamas * cnt) + " kamas", Hud.Num, W - Pad - 150, 40, 150, 16, Hud.Gold, Hud.R);
+        if (f.Items > 0) Hud.Str(g, f.Items + " objets", Hud.Small, W - Pad - 150, 56, 150, 14, Hud.Muted, Hud.R);
+        int y = 76; long max = 1; for (int i = 0; i < Rows; i++) if (f.Team[i].Value > max) max = f.Team[i].Value;
+        for (int i = 0; i < Rows; i++)
         {
-            TextRenderer.DrawText(g, (i == 0 ? "\u2605 " : "   ") + f.Team[i].Key, small, new Rectangle(16, y, 180, 17), Theme.Text, L);
-            TextRenderer.DrawText(g, f.Team[i].Value.ToString("#,0", Nfi), small, new Rectangle(150, y, Width - 160, 17), Theme.Text, R); y += 18;
+            double p = Hud.Ease((ms - 180 - i * 70) / 650.0), a = Hud.Ease((ms - 120 - i * 70) / 260.0);
+            string n = f.Team[i].Key; long v = f.Team[i].Value; int dx = (int)((1 - a) * 14);
+            Hud.Dot(g, n, Pad + dx, y, a);
+            string pc = (f.TeamDmg > 0 ? (100 * v / f.TeamDmg) : 0) + " %";
+            Hud.Str(g, pc, Hud.Small, W - Pad - 34, y, 34, 17, Hud.Mix(Hud.Muted, Hud.Bg, a), Hud.R);
+            Hud.Str(g, Hud.N(v * p), Hud.Num, W - Pad - 130, y, 92, 17, Hud.Mix(Hud.Text, Hud.Bg, a), Hud.R);
+            int nw = Hud.W(n, Hud.Name);
+            Hud.Str(g, n, Hud.Name, Pad + 24 + dx, y, Math.Min(nw + 4, W - Pad - 160 - 24), 17, Hud.Mix(Hud.Text, Hud.Bg, a), Hud.L);
+            if (i == 0) Hud.Str(g, "♛", Hud.Num, Pad + 24 + dx + Math.Min(nw + 4, W - Pad - 160 - 24) + 2, y - 1, 16, 17, Hud.Mix(Hud.Gold, Hud.Bg, a), Hud.L);
+            float bw = W - 2 * Pad, fw = (float)(bw * v / max * p);
+            Hud.Fill(g, Hud.Mix(Hud.Track, Hud.Bg, a), new RectangleF(Pad, y + 21, bw, 4), 2);
+            if (fw > 1) Hud.Fill(g, Hud.CharColor(n), new RectangleF(Pad, y + 21, Math.Max(4, fw), 4), 2);
+            y += RowH;
         }
-        y += 4;
-        string mid = "XP +" + f.Xp.ToString("#,0", Nfi) + "     Kamas +" + f.Kamas.ToString("#,0", Nfi) + "     " + f.Items + " objets";
-        TextRenderer.DrawText(g, mid, small, new Rectangle(10, y, Width - 20, 18), Color.FromArgb(240, 200, 110), L); y += 22;
-        for (int i = 0; i < Math.Min(4, f.Loot.Count); i++)
+        int nl = Math.Min(6, f.Loot.Count);
+        if (nl > 0)
         {
-            TextRenderer.DrawText(g, f.Loot[i].Key, small, new Rectangle(16, y, Width - 90, 16), Theme.Muted, L);
-            TextRenderer.DrawText(g, "\u00d7 " + f.Loot[i].Value, small, new Rectangle(Width - 80, y, 70, 16), Theme.Muted, R); y += 17;
+            y += 8; double la = Hud.Ease((ms - 400 - Rows * 70) / 300.0);
+            Hud.Str(g, Hud.Caps("butin · " + f.Items + " objets"), Hud.Cap, Pad, y, W - 2 * Pad, 14, Hud.Mix(Hud.Muted, Hud.Bg, la), Hud.L); y += 18;
+            int x = Pad;
+            for (int i = 0; i < nl; i++)
+            {
+                GameData.Info gi = GameData.Get(f.Loot[i].Key); Color nc = gi != null ? GameData.RarityColor(gi.Rarity) : Hud.Text;
+                string tx = LootText(i); int w = Hud.PillWidth(tx, Hud.Small);
+                if (x + w > W - Pad && x > Pad) { x = Pad; y += 24; }
+                double pa = Hud.Ease((ms - 430 - Rows * 70 - i * 60) / 260.0);
+                Hud.Pill(g, tx, Hud.Small, nc, Hud.Chip, Hud.Mix(nc, Hud.Bg, 0.35), x, y, 20, pa); x += w + 5;
+            }
         }
     }
 }
 
+// Historique des combats : liste a gauche, detail a droite (equipe par categorie, sorts, butin).
 public class HistoryForm : Form
 {
-    static readonly System.Globalization.NumberFormatInfo Nfi = new System.Globalization.NumberFormatInfo { NumberGroupSeparator = " ", NumberDecimalSeparator = "," };
-    Meter meter; ListView lv; Label rec;
+    Meter meter; List<FightRecord> h = new List<FightRecord>(); int sel = 0, hov = -1, cat = 0, scroll = 0, hovCat = -1, hovRow = -1, clrHov = 0; string open = null;
+    const int ListW = 272, RowH = 58, Head = 64;
+    static readonly string[] Cats = { "Dégâts", "Soins", "Armure", "Subis" };
+    static readonly Color[] CatC = { Color.FromArgb(255, 184, 107), Color.FromArgb(241, 154, 192), Color.FromArgb(127, 220, 178), Color.FromArgb(255, 125, 125) };
+    Rectangle[] catR = new Rectangle[4]; List<KeyValuePair<Rectangle, string>> rowR = new List<KeyValuePair<Rectangle, string>>(); Rectangle clrR;
+    long recD, recX, recK;
     public HistoryForm(Meter m, Icon ic)
     {
-        meter = m; Text = "WakfuFocus - Historique des combats"; Icon = ic; Size = new Size(760, 520); StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Theme.Bg; ForeColor = Theme.Text; Font = new Font("Segoe UI", 9f);
-        rec = new Label(); rec.SetBounds(14, 10, 720, 40); rec.ForeColor = Theme.Gold; rec.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-        lv = new ListView(); lv.View = View.Details; lv.FullRowSelect = true; lv.SetBounds(14, 54, 716, 370); lv.BackColor = Theme.Panel; lv.ForeColor = Theme.Text; lv.BorderStyle = BorderStyle.None; lv.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-        foreach (string c in new string[] { "Quand", "Dur\u00e9e", "D\u00e9g\u00e2ts \u00e9quipe", "Meilleur", "XP", "Kamas", "Objets" }) lv.Columns.Add(c);
-        int[] w = { 110, 70, 110, 170, 100, 70, 60 }; for (int i = 0; i < w.Length; i++) lv.Columns[i].Width = w[i];
-        for (int i = 2; i < 7; i++) if (i != 3) lv.Columns[i].TextAlign = HorizontalAlignment.Right;
-        NiceButton clr = new NiceButton(); clr.Text = "Effacer l'historique"; clr.SetBounds(14, 434, 180, 36); clr.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-        clr.Click += delegate { if (MessageBox.Show("Effacer tout l'historique des combats ?", "WakfuFocus", MessageBoxButtons.YesNo) == DialogResult.Yes) { meter.ClearHistory(); Fill(); } };
-        NiceButton cl = new NiceButton(); cl.Kind = 1; cl.Text = "Fermer"; cl.SetBounds(630, 434, 100, 36); cl.Anchor = AnchorStyles.Bottom | AnchorStyles.Right; cl.Click += delegate { Close(); };
-        Controls.AddRange(new Control[] { rec, lv, clr, cl });
+        meter = m; Text = "WakfuFocus - Historique des combats"; Icon = ic; StartPosition = FormStartPosition.CenterScreen;
+        FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; ClientSize = new Size(920, 640);
+        BackColor = Hud.Bg; DoubleBuffered = true; Font = new Font("Segoe UI", 9f);
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        Theme.DarkTitle(this);
         Fill();
     }
     void Fill()
     {
-        List<FightRecord> h = meter.HistorySnapshot(); lv.Items.Clear();
-        FightRecord bd = null, bx = null, bk = null;
-        foreach (FightRecord f in h)
+        h = meter.HistorySnapshot(); recD = recX = recK = 0;
+        foreach (FightRecord f in h) { recD = Math.Max(recD, f.TeamDmg); recX = Math.Max(recX, f.Xp); recK = Math.Max(recK, f.Kamas); }
+        if (sel >= h.Count) sel = Math.Max(0, h.Count - 1); Invalidate();
+    }
+    FightRecord Cur { get { return sel >= 0 && sel < h.Count ? h[sel] : null; } }
+    int ListTop { get { return Head + 12; } }
+    int ListBottom { get { return ClientSize.Height - 56; } }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit; g.Clear(Hud.Bg);
+        int W = ClientSize.Width, H = ClientSize.Height;
+        using (LinearGradientBrush br = new LinearGradientBrush(new Rectangle(0, 0, W, 3), Theme.Gold, Theme.Accent, 0f)) g.FillRectangle(br, 0, 0, W, 3);
+        // colonne de gauche : records + liste
+        using (Brush b = new SolidBrush(Color.FromArgb(13, 15, 22))) g.FillRectangle(b, 0, 3, ListW, H);
+        using (Pen pn = new Pen(Hud.Line)) g.DrawLine(pn, ListW, 3, ListW, H);
+        Hud.Str(g, Hud.Caps("combats · " + h.Count), Hud.Cap, 16, 16, 200, 14, Hud.Muted, Hud.L);
+        Hud.Str(g, "Records", Hud.Small, 16, 34, 60, 16, Hud.Muted, Hud.L);
+        Hud.Str(g, Hud.Short(recD) + " dégâts · " + Hud.Short(recX) + " XP · " + Hud.N(recK) + " k", Hud.Small, 66, 34, ListW - 80, 16, Theme.Gold, Hud.L);
+        Region old = g.Clip; g.SetClip(new Rectangle(0, ListTop, ListW, ListBottom - ListTop));
+        for (int i = 0; i < h.Count; i++)
         {
-            if (bd == null || f.TeamDmg > bd.TeamDmg) bd = f; if (bx == null || f.Xp > bx.Xp) bx = f; if (bk == null || f.Kamas > bk.Kamas) bk = f;
-            ListViewItem it = new ListViewItem(f.When.ToString("dd/MM HH:mm"));
-            it.SubItems.Add(SummaryForm.Dur(f.Secs)); it.SubItems.Add(f.TeamDmg.ToString("#,0", Nfi));
-            it.SubItems.Add(f.Best.Length > 0 ? f.Best + " (" + f.BestDmg.ToString("#,0", Nfi) + ")" : "");
-            it.SubItems.Add(f.Xp.ToString("#,0", Nfi)); it.SubItems.Add(f.Kamas.ToString("#,0", Nfi)); it.SubItems.Add(f.Items.ToString());
-            List<string> tip = new List<string>(); foreach (KeyValuePair<string, long> kv in f.Loot) tip.Add(kv.Key + " \u00d7 " + kv.Value);
-            it.ToolTipText = tip.Count > 0 ? "Butin : " + string.Join(", ", tip.ToArray()) : "";
-            lv.Items.Add(it);
+            int ry = ListTop + i * RowH - scroll; if (ry + RowH < ListTop || ry > ListBottom) continue;
+            FightRecord f = h[i]; Rectangle r = new Rectangle(10, ry + 3, ListW - 20, RowH - 6);
+            if (i == sel)
+            {
+                Hud.Fill(g, Color.FromArgb(30, 34, 52), r, 10);
+                using (GraphicsPath p = NiceButton.Round(new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1), 20f))
+                using (LinearGradientBrush br = new LinearGradientBrush(r, Theme.Gold, Theme.Accent, 0f)) using (Pen pn = new Pen(br, 1.2f)) { g.SmoothingMode = SmoothingMode.AntiAlias; g.DrawPath(pn, p); g.SmoothingMode = SmoothingMode.Default; }
+            }
+            else if (i == hov) Hud.Fill(g, Color.FromArgb(24, 27, 40), r, 10);
+            Color dot = f.Xp > 0 ? Hud.Mint : Hud.Muted;
+            Hud.Fill(g, dot, new RectangleF(r.X + 10, r.Y + 14, 7, 7), 3.5f);
+            Hud.Str(g, f.Title, Hud.Num, r.X + 24, r.Y + 6, r.Width - 34, 18, Hud.Text, Hud.L);
+            Hud.Str(g, f.When.ToString("dd/MM HH:mm") + " · " + SummaryForm.Dur(f.Secs) + " · " + Hud.N(f.TeamDmg), Hud.Small, r.X + 24, r.Y + 26, r.Width - 34, 16, Hud.Muted, Hud.L);
         }
-        lv.ShowItemToolTips = true;
-        rec.Text = h.Count == 0 ? "Aucun combat enregistr\u00e9 pour l'instant (le compteur doit \u00eatre activ\u00e9)." :
-            "Records : d\u00e9g\u00e2ts " + bd.TeamDmg.ToString("#,0", Nfi) + "   \u00b7   XP " + bx.Xp.ToString("#,0", Nfi) + "   \u00b7   kamas " + bk.Kamas.ToString("#,0", Nfi) + "\n" + h.Count + " combats enregistr\u00e9s (les 50 derniers). Survole une ligne pour voir le butin.";
+        g.Clip = old;
+        if (h.Count == 0) Hud.Str(g, "Aucun combat enregistré pour l'instant.", Hud.Small, 16, ListTop + 8, ListW - 32, 20, Hud.Muted, Hud.L);
+        clrR = new Rectangle(14, H - 46, ListW - 28, 32);
+        Hud.Fill(g, clrHov == 1 ? Color.FromArgb(60, 30, 40) : Color.FromArgb(30, 34, 52), clrR, 9);
+        Hud.Stroke(g, clrHov == 1 ? Hud.Red : Color.FromArgb(56, 62, 88), new RectangleF(clrR.X + 0.5f, clrR.Y + 0.5f, clrR.Width - 1, clrR.Height - 1), 9);
+        Hud.Str(g, "Effacer l'historique", Hud.Small, clrR.X, clrR.Y, clrR.Width, clrR.Height, clrHov == 1 ? Hud.Red : Hud.Muted, Hud.C);
+
+        // detail a droite
+        FightRecord c = Cur; int x0 = ListW + 28, rw = W - x0 - 28;
+        if (c == null) return;
+        Hud.Str(g, c.Title.Replace(" + ", "  +"), new Font("Segoe UI Semibold", 17f), x0 - 2, 14, rw - 200, 34, Hud.Text, Hud.L);
+        string sub = c.When.ToString("dddd d MMMM · HH:mm", new CultureInfo("fr-FR")) + " · " + SummaryForm.Dur(c.Secs);
+        Hud.Str(g, sub, Hud.Name, x0, 50, rw - 200, 18, Hud.Muted, Hud.L);
+        if (c.Xp > 0) Hud.Str(g, "Victoire", Hud.Num, x0 + Hud.W(sub, Hud.Name) + 10, 50, 80, 18, Hud.Mint, Hud.L);
+        if (c.Foes.Count > 1) { List<string> fo = new List<string>(); foreach (KeyValuePair<string, long> kv in c.Foes) fo.Add(kv.Key); Hud.Str(g, "Contre : " + string.Join(", ", fo.ToArray()), Hud.Small, x0, 70, rw - 200, 16, Hud.Muted, Hud.L); }
+        Hud.Str(g, Hud.Caps("dégâts de l'équipe"), Hud.Cap, W - 28 - 220, 16, 220, 14, Hud.Muted, Hud.R);
+        Hud.Str(g, Hud.N(c.TeamDmg), new Font("Segoe UI Semibold", 22f), W - 28 - 240, 30, 240, 40, Hud.Text, Hud.R);
+        // onglets de categorie
+        int ty = 98, tx = x0;
+        for (int i = 0; i < 4; i++)
+        {
+            int tw = Hud.W(Cats[i], Hud.Name) + 34; catR[i] = new Rectangle(tx, ty, tw, 30); tx += tw + 6;
+            bool a = i == cat, hv = i == hovCat;
+            if (a) using (GraphicsPath p = NiceButton.Round(new RectangleF(catR[i].X + 0.5f, catR[i].Y + 0.5f, catR[i].Width - 1, catR[i].Height - 1), 16f)) using (LinearGradientBrush br = new LinearGradientBrush(catR[i], Color.FromArgb(220, Theme.Gold), Color.FromArgb(220, Theme.Accent), 0f)) { g.SmoothingMode = SmoothingMode.AntiAlias; g.FillPath(br, p); g.SmoothingMode = SmoothingMode.Default; }
+            else Hud.Fill(g, hv ? Color.FromArgb(44, 48, 72) : Color.FromArgb(28, 31, 46), catR[i], 8);
+            Hud.Fill(g, CatC[i], new RectangleF(catR[i].X + 12, catR[i].Y + 12, 7, 7), 3.5f);
+            Hud.Str(g, Cats[i], Hud.Name, catR[i].X + 24, catR[i].Y, catR[i].Width - 28, 30, a ? Color.White : hv ? Hud.Text : Hud.Muted, Hud.L);
+        }
+        // persos
+        int y = ty + 46; rowR.Clear();
+        List<CharStat> chars = new List<CharStat>(c.Chars);
+        if (chars.Count == 0) foreach (KeyValuePair<string, long> kv in c.Team) { CharStat s = new CharStat(); s.Name = kv.Key; s.Dmg = kv.Value; chars.Add(s); }
+        int k = cat; chars.Sort((a, b) => b.Get(k).CompareTo(a.Get(k)));
+        long tot = 0, max = 1; foreach (CharStat s in chars) { tot += s.Get(cat); max = Math.Max(max, s.Get(cat)); }
+        bool noData = c.Chars.Count == 0 && cat > 0;
+        if (noData) { Hud.Str(g, "Pas de détail pour ce combat (enregistré avant la mise à jour).", Hud.Name, x0, y, rw, 20, Hud.Muted, Hud.L); y += 30; }
+        else
+        {
+            int bottomMax = H - 120;
+            for (int i = 0; i < chars.Count; i++)
+            {
+                CharStat s = chars[i]; long v = s.Get(cat); if (v <= 0 && cat > 0) continue;
+                if (y > bottomMax) break;
+                Rectangle rr = new Rectangle(x0 - 8, y - 6, rw + 16, 40); rowR.Add(new KeyValuePair<Rectangle, string>(rr, s.Name));
+                bool isOpen = open == s.Name && cat == 0 && s.Spells.Count > 0;
+                if (isOpen || hovRow == rowR.Count - 1) Hud.Fill(g, Color.FromArgb(24, 27, 40), new Rectangle(rr.X, rr.Y, rr.Width, isOpen ? 40 + Math.Min(s.Spells.Count, 8) * 22 + 6 : rr.Height), 10);
+                if (i == 0 && v > 0) Hud.Str(g, "♛", Hud.Num, x0 - 2, y - 1, 16, 18, Hud.Gold, Hud.L);
+                Hud.Dot(g, s.Name, x0 + 16, y, 1);
+                Hud.Str(g, s.Name, Hud.Num, x0 + 42, y, 170, 17, Hud.Text, Hud.L);
+                string sub2 = cat == 0 && s.Hits > 0 ? s.Hits + " coups" + (s.Spells.Count > 0 ? " · clic = sorts" : "") : "";
+                Hud.Str(g, sub2, Hud.Small, x0 + 42, y + 17, 170, 14, Hud.Muted, Hud.L);
+                int bx = x0 + 220, bw = rw - 220 - 150;
+                Hud.Fill(g, Hud.Track, new RectangleF(bx, y + 7, bw, 5), 2.5f);
+                Hud.Fill(g, Hud.CharColor(s.Name), new RectangleF(bx, y + 7, Math.Max(5, (float)(bw * v / max)), 5), 2.5f);
+                Hud.Str(g, Hud.N(v), Hud.Num, x0 + rw - 140, y, 90, 18, Hud.Text, Hud.R);
+                Hud.Str(g, (tot > 0 ? 100 * v / tot : 0) + " %", Hud.Small, x0 + rw - 44, y, 44, 18, Hud.Muted, Hud.R);
+                y += 40;
+                if (isOpen)
+                {
+                    long smax = 1; foreach (KeyValuePair<string, long> sp in s.Spells) smax = Math.Max(smax, sp.Value);
+                    for (int j = 0; j < Math.Min(s.Spells.Count, 8); j++)
+                    {
+                        KeyValuePair<string, long> sp = s.Spells[j];
+                        Hud.Str(g, sp.Key, Hud.Small, x0 + 42, y - 4, 170, 18, Hud.Text, Hud.L);
+                        Hud.Fill(g, Hud.Track, new RectangleF(bx, y + 3, bw, 4), 2);
+                        Hud.Fill(g, Hud.Mix(Hud.CharColor(s.Name), Hud.Bg, 0.7), new RectangleF(bx, y + 3, Math.Max(4, (float)(bw * sp.Value / smax)), 4), 2);
+                        Hud.Str(g, Hud.N(sp.Value), Hud.Small, x0 + rw - 140, y - 4, 90, 18, Hud.Muted, Hud.R);
+                        Hud.Str(g, (s.Dmg > 0 ? 100 * sp.Value / s.Dmg : 0) + " %", Hud.Small, x0 + rw - 44, y - 4, 44, 18, Hud.Muted, Hud.R);
+                        y += 22;
+                    }
+                    y += 8;
+                }
+            }
+        }
+        // bas : XP, kamas, butin
+        int by = H - 104;
+        using (Pen pn = new Pen(Hud.Line)) g.DrawLine(pn, x0, by - 10, x0 + rw, by - 10);
+        Hud.Str(g, "+" + Hud.Short(c.Xp) + " XP", Hud.Mid, x0, by, 140, 20, Hud.Violet, Hud.L);
+        Hud.Str(g, "+" + Hud.N(c.Kamas) + " kamas", Hud.Mid, x0 + 150, by, 160, 20, Hud.Gold, Hud.L);
+        Hud.Str(g, Hud.Caps("butin · " + c.Items + " objets"), Hud.Cap, x0 + 330, by + 4, 200, 14, Hud.Muted, Hud.L);
+        int lx = x0, ly = by + 30;
+        for (int i = 0; i < c.Loot.Count; i++)
+        {
+            KeyValuePair<string, long> kv = c.Loot[i]; string t = kv.Key + "  ×" + kv.Value; int w = Hud.PillWidth(t, Hud.Small);
+            if (lx + w > x0 + rw && lx > x0) { lx = x0; ly += 24; }
+            if (ly + 20 > H - 8) { Hud.Str(g, "+" + (c.Loot.Count - i), Hud.Small, x0 + rw - 40, H - 30, 40, 20, Hud.Muted, Hud.R); break; }
+            GameData.Info gi = GameData.Get(kv.Key); Color nc = gi != null ? GameData.RarityColor(gi.Rarity) : Hud.Text;
+            Hud.Pill(g, t, Hud.Small, nc, Hud.Chip, Hud.Mix(nc, Hud.Bg, 0.35), lx, ly, 20, 1); lx += w + 5;
+        }
+    }
+
+    int ListHit(Point p) { if (p.X >= ListW || p.Y < ListTop || p.Y > ListBottom) return -1; int i = (p.Y - ListTop + scroll) / RowH; return i >= 0 && i < h.Count ? i : -1; }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        int a = ListHit(e.Location), b = -1, r = -1, c = clrR.Contains(e.Location) ? 1 : 0;
+        for (int i = 0; i < 4; i++) if (catR[i].Contains(e.Location)) b = i;
+        for (int i = 0; i < rowR.Count; i++) if (rowR[i].Key.Contains(e.Location)) r = i;
+        if (a != hov || b != hovCat || r != hovRow || c != clrHov) { hov = a; hovCat = b; hovRow = r; clrHov = c; Invalidate(); }
+        Cursor = a >= 0 || b >= 0 || r >= 0 || c == 1 ? Cursors.Hand : Cursors.Default;
+        base.OnMouseMove(e);
+    }
+    protected override void OnMouseLeave(EventArgs e) { hov = hovCat = hovRow = -1; clrHov = 0; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        int a = ListHit(e.Location); if (a >= 0) { sel = a; open = null; Invalidate(); return; }
+        for (int i = 0; i < 4; i++) if (catR[i].Contains(e.Location)) { cat = i; open = null; Invalidate(); return; }
+        for (int i = 0; i < rowR.Count; i++) if (rowR[i].Key.Contains(e.Location)) { open = open == rowR[i].Value ? null : rowR[i].Value; Invalidate(); return; }
+        if (clrR.Contains(e.Location) && MessageBox.Show("Effacer tout l'historique des combats ?", "WakfuFocus", MessageBoxButtons.YesNo) == DialogResult.Yes) { meter.ClearHistory(); sel = 0; Fill(); }
+        base.OnMouseDown(e);
+    }
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        if (e.X < ListW) { int max = Math.Max(0, h.Count * RowH - (ListBottom - ListTop)); scroll = Math.Max(0, Math.Min(max, scroll - e.Delta / 2)); Invalidate(); }
+        base.OnMouseWheel(e);
+    }
+    protected override bool ProcessCmdKey(ref Message msg, Keys k)
+    {
+        if (k == Keys.Down && sel < h.Count - 1) { sel++; open = null; Invalidate(); return true; }
+        if (k == Keys.Up && sel > 0) { sel--; open = null; Invalidate(); return true; }
+        if (k == Keys.Escape) { Close(); return true; }
+        return base.ProcessCmdKey(ref msg, k);
     }
 }
 
 // Base des onglets : une fenetre sans bordure, posee dans la fenetre de reglages.
 public class TabForm : Form
 {
-    public Action Relaid; public int WantH;
-    Dictionary<Control, int> tops; Rectangle[] cards0; int h0;
+    public Action Relaid; public int WantH; public Rectangle[] CardsNow; public bool TwoCol;
+    Dictionary<Control, int> tops; Dictionary<Control, int> lefts; Rectangle[] cards0; int h0;
+    // Version aeree : tout est agrandi (positions, tailles, polices, cartes) a partir de la mise en page d'origine.
+    public const float FX = 520f / 460f, FY = 1.10f, FF = 1.08f;
+    Dictionary<Control, Size> sizes; Dictionary<Control, Font> fonts;
+    public void Arrange(Rectangle[] cards)
+    {
+        if (cards == null) return;
+        if (lefts == null) { lefts = new Dictionary<Control, int>(); foreach (Control c in Controls) lefts[c] = c.Left; }
+        if (sizes == null) { sizes = new Dictionary<Control, Size>(); fonts = new Dictionary<Control, Font>(); foreach (Control c in Controls) { sizes[c] = c.Size; fonts[c] = c.Font; } }
+        SuspendLayout();
+        foreach (Control c in Controls)
+        {
+            Size sz; if (!sizes.TryGetValue(c, out sz)) { sz = c.Size; sizes[c] = sz; fonts[c] = c.Font; }
+            Font f0 = fonts[c];
+            if (c.Font == f0 || Math.Abs(c.Font.Size - f0.Size) < 0.01f) c.Font = new Font(f0.FontFamily, f0.Size * FF, f0.Style);
+            c.SetBounds((int)Math.Round(c.Left * FX), (int)Math.Round(c.Top * FY), (int)Math.Round(sz.Width * FX), (int)Math.Round(sz.Height * FY));
+        }
+        Rectangle[] nr = new Rectangle[cards.Length];
+        for (int i = 0; i < cards.Length; i++) nr[i] = new Rectangle((int)Math.Round(cards[i].X * FX), (int)Math.Round(cards[i].Y * FY), (int)Math.Round(cards[i].Width * FX), (int)Math.Round(cards[i].Height * FY));
+        int hh = (int)Math.Round((h0 > 0 ? WantH : ClientSize.Height) * FY);
+        ClientSize = new Size((int)Math.Round(460 * FX), hh); WantH = hh;
+        lastCards = nr; Theme.CardsRaw(this, nr);
+        ResumeLayout();
+    }
+    Rectangle[] lastCards;
+    // Etire le fond jusqu'en bas de la fenetre (onglets plus courts que le plus grand).
+    public void FillTo(int h)
+    {
+        if (h <= WantH) h = WantH;
+        if (ClientSize.Height == h) return;
+        ClientSize = new Size(ClientSize.Width, h);
+        if (lastCards != null) Theme.CardsRaw(this, lastCards);
+    }
     public virtual void Sync() { }
     public virtual void CancelCapture() { }
     protected void Snapshot(Rectangle[] cards)
     {
         tops = new Dictionary<Control, int>(); foreach (Control c in Controls) tops[c] = c.Top;
+        lefts = new Dictionary<Control, int>(); foreach (Control c in Controls) lefts[c] = c.Left;
         cards0 = cards; h0 = ClientSize.Height; WantH = h0;
     }
     static int Sy(int y, int[] b) { int d = 0; for (int i = 0; i + 1 < b.Length; i += 2) if (b[i] < y) d += Math.Min(b[i + 1], y) - b[i]; return y - d; }
@@ -1613,11 +2056,11 @@ public class TabForm : Form
         foreach (KeyValuePair<Control, int> kv in tops)
         {
             bool hid = false; for (int i = 0; i + 1 < b.Length; i += 2) if (kv.Value >= b[i] && kv.Value < b[i + 1]) hid = true;
-            kv.Key.Visible = !hid; kv.Key.Top = Sy(kv.Value, b);
+            kv.Key.Visible = !hid; kv.Key.Top = Sy(kv.Value, b); int l0; if (lefts != null && lefts.TryGetValue(kv.Key, out l0)) kv.Key.Left = l0;
         }
         List<Rectangle> cs = new List<Rectangle>();
         foreach (Rectangle r in cards0) { int y0 = Sy(r.Y, b), y1 = Sy(r.Bottom, b); if (y1 - y0 >= 30) cs.Add(new Rectangle(r.X, y0, r.Width, y1 - y0)); }
-        WantH = Sy(h0, b); ClientSize = new Size(ClientSize.Width, WantH);
+        WantH = Sy(h0, b); ClientSize = new Size(TwoCol ? ClientSize.Width : ClientSize.Width, WantH);
         Theme.Cards(this, cs.ToArray());
         ResumeLayout();
         if (Relaid != null) Relaid();
@@ -1676,11 +2119,11 @@ public class TabBar : Control
             bool a = i == sel, h = i == hov;
             using (GraphicsPath p = NiceButton.Round(new RectangleF(r[i].X + 0.5f, r[i].Y + 0.5f, r[i].Width - 1, r[i].Height - 1), 10f))
             {
-                if (a) using (LinearGradientBrush br = new LinearGradientBrush(r[i], Color.FromArgb(200, Theme.Gold), Color.FromArgb(200, Theme.Accent), 0f)) g.FillPath(br, p);
-                else using (Brush br = new SolidBrush(h ? Color.FromArgb(60, 70, 110) : Color.FromArgb(30, 34, 62))) g.FillPath(br, p);
-                using (Pen pn = new Pen(a ? Color.FromArgb(220, 255, 255, 255) : h ? Theme.Accent : Color.FromArgb(80, 110, 140, 190))) g.DrawPath(pn, p);
+                if (a) using (LinearGradientBrush br = new LinearGradientBrush(r[i], Color.FromArgb(220, Theme.Gold), Color.FromArgb(220, Theme.Accent), 0f)) g.FillPath(br, p);
+                else using (Brush br = new SolidBrush(h ? Color.FromArgb(60, 64, 108) : Color.FromArgb(34, 36, 66))) g.FillPath(br, p);
+                using (Pen pn = new Pen(a ? Color.FromArgb(200, 255, 255, 255) : h ? Theme.Accent : Color.FromArgb(90, 120, 150, 200))) g.DrawPath(pn, p);
             }
-            Color fg = a ? Color.White : h ? Theme.Text : Color.FromArgb(185, 195, 220);
+            Color fg = a ? Color.White : h ? Theme.Text : Theme.Muted;
             string gl = i < Glyphs.Length ? Glyphs[i] : null;
             Size ts = TextRenderer.MeasureText(Items[i], a ? fb : f);
             int gw = gl != null && Theme.SmallGlyph != null ? 18 : 0, tw = Math.Min(ts.Width, r[i].Width - gw - 8), x = r[i].X + (r[i].Width - gw - tw) / 2;
@@ -1697,7 +2140,7 @@ public class TabBar : Control
 public class HubForm : Form
 {
     Settings s; WakfuFocusApp app; TabBar bar; Panel panel; TabForm[] tabs = new TabForm[4]; NiceButton helpB, closeB; int cur = -1;
-    const int Top0 = 106, W = 460;
+    const int Top0 = 112, W = 520;
     public HubForm(Settings st, Icon icon, WakfuFocusApp owner)
     {
         s = st; app = owner; Text = "WakfuFocus - Réglages"; Icon = icon;
@@ -1707,17 +2150,18 @@ public class HubForm : Form
         Label title = new Label(); title.Text = "WakfuFocus"; title.SetBounds(66, 6, 260, 30); title.Font = new Font("Segoe UI Semibold", 15f); title.ForeColor = Theme.Text;
         Label sub = new Label(); sub.Text = "La bonne fenêtre, au bon moment."; sub.SetBounds(69, 35, 300, 18); sub.Font = new Font("Segoe UI", 8.25f); sub.ForeColor = Theme.Muted;
         Label ver = new Label(); ver.Text = "v" + WakfuFocusApp.AppVersion; ver.SetBounds(W - 90, 16, 74, 18); ver.TextAlign = ContentAlignment.MiddleRight; ver.ForeColor = Theme.Muted; ver.Font = sub.Font; ver.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        bar = new TabBar(); bar.Items = new string[] { "Bascule", "Persos", "Compteur", "Alertes" }; bar.Glyphs = new string[] { "\uE8AB", "\uE716", "\uE945", "\uEA8F" }; bar.SetBounds(0, 62, W, 40);
+        bar = new TabBar(); bar.Items = new string[] { "Bascule", "Persos", "Compteur", "Alertes" }; bar.Glyphs = new string[] { "\uE8AB", "\uE716", "\uE945", "\uEA8F" }; bar.SetBounds(0, 64, W, 44);
         bar.Changed += delegate { ShowTab(bar.Selected); };
         panel = new Panel(); panel.AutoScroll = true; panel.BackColor = Theme.Bg; panel.Location = new Point(0, Top0); panel.Size = new Size(W, 400);
         helpB = new NiceButton(); helpB.Kind = 2; helpB.Text = "Aide"; helpB.Glyph = ""; helpB.Click += delegate { using (Form h = SettingsForm.BuildHelp(Icon, Font)) h.ShowDialog(this); };
         closeB = new NiceButton(); closeB.Kind = 1; closeB.Text = "Fermer"; closeB.Glyph = ""; closeB.Click += delegate { Hide(); };
         Controls.AddRange(new Control[] { logo, title, sub, ver, bar, panel, helpB, closeB });
-        Paint += delegate (object o, PaintEventArgs e) { using (LinearGradientBrush br = new LinearGradientBrush(new Rectangle(0, 0, Math.Max(1, ClientSize.Width), 4), Theme.Gold, Theme.Accent, 0f)) e.Graphics.FillRectangle(br, 0, 0, ClientSize.Width, 4); };
+        Paint += delegate (object o, PaintEventArgs e) { using (LinearGradientBrush br = new LinearGradientBrush(new Rectangle(0, 0, Math.Max(1, ClientSize.Width), 3), Theme.Gold, Theme.Accent, 0f)) e.Graphics.FillRectangle(br, 0, 0, ClientSize.Width, 3); };
         Deactivate += delegate { foreach (TabForm t in tabs) if (t != null) t.CancelCapture(); };
         Theme.DarkTitle(this);
         ShowTab(0);
         for (int k = 1; k < 4; k++) Ensure(k); // prets d'avance : le changement d'onglet est instantane
+        DoLayout(); // hauteur fixe : celle du plus grand onglet
     }
     TabForm Make(int i)
     {
@@ -1733,6 +2177,7 @@ public class HubForm : Form
         if (tabs[i] == null)
         {
             TabForm t = Make(i); t.TopLevel = false; t.FormBorderStyle = FormBorderStyle.None; t.Visible = false;
+            t.TwoCol = true; t.Arrange(t.CardsNow);
             t.ClientSize = new Size(W, t.WantH); t.Location = new Point(0, 0);
             t.Relaid = delegate { DoLayout(); }; panel.Controls.Add(t); tabs[i] = t;
         }
@@ -1740,6 +2185,10 @@ public class HubForm : Form
     }
     public void ShowTab(int i)
     {
+        bool lk = IsHandleCreated && Visible;
+        if (lk) { SendMessage(Handle, 0x000B, IntPtr.Zero, IntPtr.Zero); locked = true; }
+        try
+        {
         i = Math.Max(0, Math.Min(3, i));
         TabForm t = Ensure(i);
         SuspendLayout(); panel.SuspendLayout();
@@ -1749,7 +2198,14 @@ public class HubForm : Form
         t.Visible = true;
         for (int k = 0; k < 4; k++) if (tabs[k] != null && k != i && tabs[k].Visible) tabs[k].Visible = false;
         panel.ResumeLayout(true); ResumeLayout(true);
+            }
+        finally { if (lk) { locked = false; SendMessage(Handle, 0x000B, (IntPtr)1, IntPtr.Zero); RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0004 | 0x0080 | 0x0100); } }
     }
+
+    // Hauteur ajustee a chaque onglet, avec un glissement doux (pas de saut, pas de vide).
+    int hTarget, wNow; double hNow; bool locked;
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern bool RedrawWindow(IntPtr h, IntPtr r, IntPtr rgn, uint flags);
     void DoLayout()
     {
         if (cur < 0 || tabs[cur] == null) return; TabForm t = tabs[cur];
@@ -1757,12 +2213,26 @@ public class HubForm : Form
         int maxP = Math.Max(200, wa.Height - Top0 - 56 - SystemInformation.CaptionHeight - 24);
         int ph = Math.Min(t.WantH, maxP); bool sc = t.WantH > ph;
         int w = W + (sc ? SystemInformation.VerticalScrollBarWidth : 0);
-        if (t.ClientSize.Height != t.WantH || t.ClientSize.Width != W) t.ClientSize = new Size(W, t.WantH);
-        panel.AutoScroll = sc;
-        panel.Size = new Size(w, ph);
-        ClientSize = new Size(w, Top0 + ph + 56);
-        helpB.SetBounds(16, Top0 + ph + 10, 96, 36); closeB.SetBounds(w - 16 - 110, Top0 + ph + 10, 110, 36);
-        bar.Width = w;
+        if (t.ClientSize.Width != W) t.ClientSize = new Size(W, t.ClientSize.Height);
+        t.FillTo(t.WantH);
+        panel.AutoScroll = sc; wNow = w; bar.Width = w;
+        hTarget = Top0 + ph + 56;
+        hNow = hTarget;
+        if (!IsHandleCreated || !Visible || locked) { ApplyH(); return; }
+        // tout change d'un coup, sans redessiner entre deux : pas de clignotement
+        SendMessage(Handle, 0x000B, IntPtr.Zero, IntPtr.Zero);
+        try { ApplyH(); }
+        finally { SendMessage(Handle, 0x000B, (IntPtr)1, IntPtr.Zero); RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0004 | 0x0080 | 0x0100); }
+    }
+    void ApplyH()
+    {
+        int h = (int)Math.Round(hNow), ph = h - Top0 - 56;
+        SuspendLayout();
+        panel.Size = new Size(wNow, Math.Max(10, ph));
+        ClientSize = new Size(wNow, h);
+        helpB.SetBounds(16, Top0 + ph + 10, 96, 36); closeB.SetBounds(wNow - 16 - 110, Top0 + ph + 10, 110, 36);
+        ResumeLayout();
+        Rectangle wa = Screen.FromControl(this).WorkingArea;
         if (Visible && Bottom > wa.Bottom) Top = Math.Max(wa.Top, wa.Bottom - Height);
     }
     // La croix cache la fenetre (le logiciel continue pres de l'horloge).
@@ -1780,6 +2250,8 @@ public class MeterTab : TabForm
 {
     Settings s; WakfuFocusApp app; bool loading = true;
     CheckBox cbMeter, cbHide, cbClick, cbKeep, cbSum, cbCommon, cbUses; CheckBox[] m = new CheckBox[10]; Picker op, dur;
+    PictureBox pv; Meter dm; MeterForm pf;
+    static readonly string[] Demo = { "Iopette", "Cr\u00e2line", "Sadidou" };
     static readonly int[] Durs = { 5, 10, 15, 30, 60, 0 }, Ops = { 100, 90, 75, 60, 45 };
     public MeterTab(Settings cur, WakfuFocusApp owner)
     {
@@ -1823,6 +2295,16 @@ public class MeterTab : TabForm
         Color[] gc = { or, Theme.Gold, ye, gr, gr, ye, re, vi, Theme.Accent, Theme.Accent };
         for (int i = 0; i < 10; i++) Theme.Ico(this, m[i], gl[i], gc[i]);
         Theme.Ico(this, cbMeter, "", or); Theme.Ico(this, cbHide, "", Theme.Accent); Theme.Ico(this, cbClick, "", Theme.Accent); Theme.Ico(this, cbKeep, "", Theme.Accent); Theme.Ico(this, cbSum, "", Theme.Accent);
+        // Apercu en haut de l'onglet : un faux combat, dessine avec les reglages choisis
+        const int PH = 328;
+        foreach (Control c in Controls) c.Top += PH;
+        ClientSize = new Size(ClientSize.Width, ClientSize.Height + PH);
+        List<Rectangle> cs = new List<Rectangle>(); cs.Add(new Rectangle(16, 12, 428, PH - 8)); foreach (Rectangle r in CardsNow) cs.Add(new Rectangle(r.X, r.Y + PH, r.Width, r.Height));
+        Label s0 = Sec("APERÇU", 24); s0.ForeColor = Theme.Gold; s0.Font = secF; s0.BackColor = Color.Transparent;
+        Label i0 = new Label(); i0.Text = "Faux combat de démonstration : change un réglage, l'aperçu suit."; i0.SetBounds(28, PH - 34, 404, 18); i0.ForeColor = Theme.Muted; i0.Font = small; i0.BackColor = Color.Transparent;
+        pv = new PictureBox(); pv.SetBounds(28, 46, 404, PH - 84); pv.SizeMode = PictureBoxSizeMode.Zoom; pv.BackColor = Color.Transparent;
+        Controls.AddRange(new Control[] { s0, i0, pv }); Theme.Header(this, s0, "");
+        Theme.Cards(this, cs.ToArray());
         WantH = ClientSize.Height;
         Sync();
     }
@@ -1836,6 +2318,50 @@ public class MeterTab : TabForm
         int oi = Array.IndexOf(Ops, s.MOpacity); op.Index = oi < 0 ? 1 : oi;
         dur.Index = Math.Max(0, Array.IndexOf(Durs, s.MSumSecs));
         loading = false;
+        UpdatePreview();
+    }
+    static string L(int sec, string chan, string msg) { DateTime t = DateTime.Today.AddHours(12).AddSeconds(sec); return t.ToString("HH:mm:ss") + ",000 - [" + chan + "] " + msg; }
+    void BuildDemo()
+    {
+        dm = new Meter(); DateTime now = DateTime.UtcNow; dm.Clock = delegate { return now; };
+        dm.IsAlly = n => Array.IndexOf(Demo, n) >= 0;
+        List<string> l = new List<string>(); string C = "Information (combat)", J = "Information (jeu)";
+        string[] sp = { "Épée Céleste", "Flèche Explosive", "Ronce" }; int[] dmg = { 640, 520, 310 };
+        int t = 0;
+        for (int f = 0; f < 2; f++)
+        {
+            for (int turn = 0; turn < (f == 0 ? 5 : 3); turn++)
+            {
+                for (int c = 0; c < 3; c++) { l.Add(L(t++, C, Demo[c] + " lance le sort " + sp[c])); l.Add(L(t++, C, "Bouftou Royal: -" + (dmg[c] + 37 * turn) + " PV (Feu)")); }
+                l.Add(L(t++, C, "Sadidou: +" + (180 + 20 * turn) + " PV (Eau)")); l.Add(L(t++, C, "Crâline: " + (150 + 30 * turn) + " Armure"));
+                l.Add(L(t++, C, "Bouftou Royal lance le sort Morsure")); l.Add(L(t++, C, "Iopette: -" + (260 + 15 * turn) + " PV (Terre)"));
+            }
+            if (f == 0)
+            {
+                l.Add(L(t++, C, "Combat terminé, cliquez ici pour rouvrir l'écran de fin de combat."));
+                l.Add(L(t, C, "Iopette : +1 250 000 points d'XP.  Prochain niveau dans : 40 000 000."));
+                l.Add(L(t, C, "Crâline : +1 100 000 points d'XP.  Prochain niveau dans : 52 000 000."));
+                l.Add(L(t++, J, "Vous avez gagné 418 kamas."));
+                l.Add(L(t, J, "Vous avez ramassé 12x Jeton Solide.")); l.Add(L(t, J, "Vous avez ramassé 3x Gelée Fraise.")); l.Add(L(t++, J, "Vous avez ramassé 1x Bave de Mimic."));
+                t += 40;
+            }
+        }
+        foreach (string x in l) { now = DateTime.UtcNow; dm.FeedLine(x); dm.TakeSummary(); }
+        dm.DemoHours = 0.5;
+    }
+    void UpdatePreview()
+    {
+        if (pv == null) return;
+        try
+        {
+            if (dm == null) BuildDemo();
+            if (pf == null) { pf = new MeterForm(dm, s, null); pf.Freeze(); pf.StartPosition = FormStartPosition.Manual; pf.Location = new Point(-6000, -6000); pf.Show(); pf.Location = new Point(-6000, -6000); }
+            MeterForm.OwnTest = n => Array.IndexOf(Demo, n) >= 0; // seul l'apercu (sans app) s'en sert
+            pf.Snap(); pf.Freeze();
+            Bitmap b = new Bitmap(pf.Width, pf.Height); pf.DrawToBitmap(b, new Rectangle(0, 0, pf.Width, pf.Height));
+            Image old = pv.Image; pv.Image = b; if (old != null) old.Dispose();
+        }
+        catch { }
     }
     void Save()
     {
@@ -1846,6 +2372,7 @@ public class MeterTab : TabForm
         s.MOpacity = Ops[op.Index]; s.MSumSecs = Durs[dur.Index];
         s.Save();
         if (app != null) { app.ApplyMeter(); app.RefreshMeterStyle(); }
+        UpdatePreview();
     }
 }
 
@@ -2074,7 +2601,7 @@ public class HelpCard : Control
         RectangleF r = new RectangleF(0.5f, 0.5f, Width - 2, Height - 2);
         using (GraphicsPath p = NiceButton.Round(r, 16f))
         {
-            using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, 0, Width, Height), Color.FromArgb(34, 31, 70), Color.FromArgb(22, 24, 48), 90f)) g.FillPath(br, p);
+            using (Brush br = new SolidBrush(Color.FromArgb(24, 28, 37))) g.FillPath(br, p);
             using (Pen pn = new Pen(Color.FromArgb(70, Tint))) g.DrawPath(pn, p);
         }
         using (Brush b = new SolidBrush(Tint)) g.FillRectangle(b, 0, 14, 4, 22);
@@ -2706,7 +3233,7 @@ public class WakfuFocusApp : Form
     }
 
     // ---- Version, mises a jour, historique, equipes, alertes
-    public const string AppVersion = "1.2";
+    public const string AppVersion = "1.3";
     const string RepoUrl = "https://github.com/Dix-pneu/WakfuFocus";
     ToolStripMenuItem updItem, teamsItem; string balloonUrl; HistoryForm histForm;
 
@@ -2860,7 +3387,7 @@ public class WakfuFocusApp : Form
     {
         if (meter == null) return;
         List<string> a = meter.TakeAlerts();
-        meter.RareMin = settings.MRareMin;
+        meter.RareMin = settings.MRareMin; meter.KamasAll = settings.MKamasAll;
         List<string> rare = a.FindAll(x => x.StartsWith("\u0001")); a.RemoveAll(x => x.StartsWith("\u0001"));
         if (rare.Count > 0 && settings.MRare)
         {
