@@ -1,0 +1,2229 @@
+// WakfuFocus v2 - gestion des fenetres Wakfu en multicompte.
+// Ne joue jamais a ta place : il change seulement de fenetre au premier plan.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+// ---------------------------------------------------------------- Raccourci
+public class Shortcut
+{
+    public bool IsMouse;     // true = bouton lateral de souris
+    public int MouseButton;  // 1 = bouton 4 (arriere), 2 = bouton 5 (avant)
+    public Keys KeyData;     // touche + modificateurs (Ctrl/Shift/Alt)
+
+    public static Shortcut Default() { Shortcut s = new Shortcut(); s.KeyData = (Keys)0xDE; return s; } // ²
+
+    public override string ToString()
+    {
+        if (IsMouse) return MouseButton == 1 ? "Souris : bouton 4 (arrière)" : "Souris : bouton 5 (avant)";
+        List<string> parts = new List<string>();
+        if ((KeyData & Keys.Control) != 0) parts.Add("Ctrl");
+        if ((KeyData & Keys.Shift) != 0) parts.Add("Maj");
+        if ((KeyData & Keys.Alt) != 0) parts.Add("Alt");
+        Keys code = KeyData & Keys.KeyCode;
+        string name;
+        if ((int)code == 0xDE) name = "²";
+        else if (code >= Keys.D0 && code <= Keys.D9) name = ((int)(code - Keys.D0)).ToString();
+        else if (code >= Keys.NumPad0 && code <= Keys.NumPad9) name = "Pavé num " + ((int)(code - Keys.NumPad0));
+        else name = code.ToString();
+        parts.Add(name);
+        return string.Join(" + ", parts.ToArray());
+    }
+
+    public string Serialize() { return IsMouse ? "mouse:" + MouseButton : "key:" + (int)KeyData; }
+
+    public static Shortcut Parse(string s)
+    {
+        Shortcut r = new Shortcut();
+        try
+        {
+            if (s.StartsWith("mouse:")) { r.IsMouse = true; r.MouseButton = int.Parse(s.Substring(6)); return r; }
+            if (s.StartsWith("key:")) { r.KeyData = (Keys)int.Parse(s.Substring(4)); return r; }
+        }
+        catch { }
+        return Default();
+    }
+}
+
+// ---------------------------------------------------------------- Reglages
+public class Calib
+{
+    public string Title = "";
+    public int X, Y, W, H, CW, CH;
+    public byte[] Sig;
+    public List<byte[]> Not = new List<byte[]>();
+    public int POX, POY, PW, PH;   // zone du « Prêt », comptée depuis le coin bas-droit
+    string NotStr() { string r = POX > 0 ? "|P:" + POX + "," + POY + "," + PW + "," + PH : ""; foreach (byte[] nb in Not) r += "|" + Convert.ToBase64String(nb); return r; }
+
+    public string Serialize()
+    {
+        return Convert.ToBase64String(Encoding.UTF8.GetBytes(Title)) + "|" + X + "|" + Y + "|" + W + "|" + H + "|" + CW + "|" + CH + "|" + Convert.ToBase64String(Sig) + NotStr();
+    }
+
+    public static Calib Parse(string v)
+    {
+        try
+        {
+            string[] p = v.Split('|');
+            if (p.Length < 8) return null;
+            Calib c = new Calib();
+            c.Title = Encoding.UTF8.GetString(Convert.FromBase64String(p[0]));
+            c.X = int.Parse(p[1]); c.Y = int.Parse(p[2]); c.W = int.Parse(p[3]); c.H = int.Parse(p[4]);
+            c.CW = int.Parse(p[5]); c.CH = int.Parse(p[6]);
+            c.Sig = Convert.FromBase64String(p[7]); for (int i = 8; i < p.Length; i++) { if (p[i].StartsWith("P:")) { string[] q = p[i].Substring(2).Split(','); c.POX = int.Parse(q[0]); c.POY = int.Parse(q[1]); c.PW = int.Parse(q[2]); c.PH = int.Parse(q[3]); continue; } byte[] nb = Convert.FromBase64String(p[i]); if (nb.Length == Vision.N * Vision.N * 3) c.Not.Add(nb); }
+            if (c.Sig.Length != Vision.N * Vision.N * 3 || c.W < 2 || c.H < 2 || c.CW < 1 || c.CH < 1) return null;
+            return c;
+        }
+        catch { return null; }
+    }
+
+    public Rectangle PretFor(int cw, int ch)
+    {
+        if (POX <= 0) return ZoneFor(cw, ch);
+        Rectangle r = new Rectangle(cw - POX, ch - POY, PW, PH);
+        r.Intersect(new Rectangle(0, 0, cw, ch));
+        return r;
+    }
+
+    // Zone dans une fenetre de taille cw x ch (mise a l'echelle si la taille a change).
+    public Rectangle ZoneFor(int cw, int ch)
+    {
+        Rectangle r;
+        if (cw == CW && ch == CH) r = new Rectangle(X, Y, W, H);
+        else r = new Rectangle(cw - (CW - X), ch - (CH - Y), W, H);
+        r.Intersect(new Rectangle(0, 0, cw, ch));
+        return r;
+    }
+}
+
+// Lecture de l'image d'une fenetre (meme en arriere-plan) et comparaison d'une zone.
+public static class Vision
+{
+    public const int N = 24;
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+
+    // Capture la zone client. Reutilise "reuse" si la taille convient. null si impossible.
+    public static Bitmap Capture(IntPtr h, Bitmap reuse)
+    {
+        try
+        {
+            if (IsIconic(h) || IsHungAppWindow(h)) return null;
+            RECT r;
+            if (!GetClientRect(h, out r) || r.R < 50 || r.B < 50) return null;
+            Bitmap b = reuse;
+            if (b == null || b.Width != r.R || b.Height != r.B) b = new Bitmap(r.R, r.B, PixelFormat.Format32bppRgb);
+            bool ok;
+            using (Graphics g = Graphics.FromImage(b))
+            {
+                IntPtr dc = g.GetHdc();
+                ok = PrintWindow(h, dc, 3);
+                g.ReleaseHdc(dc);
+            }
+            if (!ok) { if (b != reuse) b.Dispose(); return null; }
+            return b;
+        }
+        catch { return null; }
+    }
+
+    public static byte[] Signature(Bitmap src, Rectangle zone)
+    {
+        byte[] sig = new byte[N * N * 3];
+        using (Bitmap t = new Bitmap(N, N, PixelFormat.Format24bppRgb))
+        {
+            using (Graphics g = Graphics.FromImage(t))
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                g.DrawImage(src, new Rectangle(0, 0, N, N), zone, GraphicsUnit.Pixel);
+            }
+            BitmapData d = t.LockBits(new Rectangle(0, 0, N, N), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            for (int y = 0; y < N; y++)
+                Marshal.Copy(new IntPtr(d.Scan0.ToInt64() + (long)y * d.Stride), sig, y * N * 3, N * 3);
+            t.UnlockBits(d);
+        }
+        return sig;
+    }
+
+    // Ecart apres normalisation de la luminosite/contraste par couleur :
+    // reste faible quand l'ecran est assombri par une fenetre du jeu.
+    public static int NormDiff(byte[] a, byte[] b)
+    {
+        int n = a.Length / 3; double tot = 0;
+        for (int ch = 0; ch < 3; ch++)
+        {
+            double ma = 0, mb = 0, va = 0, vb = 0, sum = 0;
+            for (int i = ch; i < a.Length; i += 3) { ma += a[i]; mb += b[i]; }
+            ma /= n; mb /= n;
+            for (int i = ch; i < a.Length; i += 3) { va += (a[i] - ma) * (a[i] - ma); vb += (b[i] - mb) * (b[i] - mb); }
+            double sa = Math.Sqrt(va / n), sb = Math.Sqrt(vb / n);
+            if (sa < 3 || sb < 3) return 99;
+            for (int i = ch; i < a.Length; i += 3) sum += Math.Abs((a[i] - ma) / sa - (b[i] - mb) / sb);
+            tot += sum / n;
+        }
+        return (int)(tot / 3 * 40);
+    }
+
+    // Ecart moyen par composante (0 = identique, 255 = oppose).
+    public static int Diff(byte[] a, byte[] b)
+    {
+        long sum = 0;
+        for (int i = 0; i < a.Length; i++) sum += Math.Abs(a[i] - b[i]);
+        return (int)(sum / a.Length);
+    }
+}
+
+public class Settings
+{
+    public Shortcut Next = Shortcut.Default();
+    public bool AutoFocus = true;
+    public bool DirectKeys = true;      // Ctrl+F1..F4
+    public bool OnlyInWakfu = true;     // raccourcis actifs seulement si Wakfu est au premier plan
+    public bool ScreenDetect = true;
+    public bool CharKeys = false; public string[] CharName = { "", "", "", "", "", "" }; public Shortcut[] CharKey = new Shortcut[6];
+    public int ArrangeMode = 0; public bool ArrangeAuto = false;
+    public bool MeterOn = false; public int MeterX = -1, MeterY = -1;
+    public bool MHeal = true, MArmor = true, MTaken = false, MFoes = true, MXp = true, MSession = false, MKeep = true, MSummon = true;
+    public int DetectMode = -1; // 0 = titre, 1 = image, 2 = les deux
+    public int Threshold = 12;
+    public bool Debug = false;
+    public Shortcut CalibKey = Shortcut.Parse("key:" + (int)(Keys.Control | Keys.Alt | Keys.C)), PretKey = Shortcut.Parse("key:" + (int)(Keys.Control | Keys.Alt | Keys.P)), DetectKey = Shortcut.Parse("key:" + (int)(Keys.Control | Keys.Alt | Keys.D));
+    public List<Calib> Calibs = new List<Calib>();
+
+    public static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WakfuFocus"); } }
+    static string FilePath { get { return Path.Combine(Dir, "config.ini"); } }
+
+    public static Settings Load()
+    {
+        Settings s = new Settings();
+        try
+        {
+            if (!File.Exists(FilePath)) return s;
+            foreach (string line in File.ReadAllLines(FilePath))
+            {
+                int i = line.IndexOf('=');
+                if (i < 0) continue;
+                string k = line.Substring(0, i).Trim(), v = line.Substring(i + 1).Trim();
+                if (k == "next") s.Next = Shortcut.Parse(v);
+                else if (k == "autofocus") s.AutoFocus = v == "1";
+                else if (k == "directkeys") s.DirectKeys = v == "1";
+                else if (k == "onlyinwakfu") s.OnlyInWakfu = v == "1";
+                else if (k == "screendetect") s.ScreenDetect = v == "1";
+                else if (k == "detectmode") { int dm; if (int.TryParse(v, out dm) && dm >= 0 && dm <= 2) s.DetectMode = dm; }
+                else if (k == "msummon") s.MSummon = v == "1"; else if (k == "mkeep") s.MKeep = v == "1"; else if (k == "mxp") s.MXp = v == "1"; else if (k == "msession") s.MSession = v == "1"; else if (k == "mheal") s.MHeal = v == "1"; else if (k == "marmor") s.MArmor = v == "1"; else if (k == "mtaken") s.MTaken = v == "1"; else if (k == "mfoes") s.MFoes = v == "1";
+                else if (k == "meter") s.MeterOn = v == "1";
+                else if (k == "meterx") int.TryParse(v, out s.MeterX);
+                else if (k == "metery") int.TryParse(v, out s.MeterY);
+                else if (k == "charkeys") s.CharKeys = v == "1";
+                else if (k == "arrangemode") { int am; if (int.TryParse(v, out am) && am >= 0 && am <= 2) s.ArrangeMode = am; }
+                else if (k == "arrangeauto") s.ArrangeAuto = v == "1";
+                else if (k.Length == 5 && k.StartsWith("char")) { try { int ci = k[4] - '1'; if (ci >= 0 && ci < 6) { int p = v.IndexOf('|'); string nm = p < 0 ? v : v.Substring(0, p), ks = p < 0 ? "" : v.Substring(p + 1); s.CharName[ci] = Encoding.UTF8.GetString(Convert.FromBase64String(nm)); s.CharKey[ci] = ks.Length > 0 ? Shortcut.Parse(ks) : null; } } catch { } }
+                else if (k == "debug") s.Debug = v == "1";
+                else if (k == "calibkey") s.CalibKey = Shortcut.Parse(v);
+                else if (k == "pretkey") s.PretKey = Shortcut.Parse(v);
+                else if (k == "detectkey") s.DetectKey = Shortcut.Parse(v);
+                else if (k == "threshold") { int th; if (int.TryParse(v, out th) && th >= 1 && th <= 100) s.Threshold = th; }
+                else if (k == "calib") { Calib c = Calib.Parse(v); if (c != null) s.Calibs.Add(c); }
+            }
+        }
+        catch { }
+        return s;
+    }
+
+    // Calibrage fourni a cote de l'exe : permet de donner le logiciel deja regle.
+    public static string ExeDir { get { return Path.GetDirectoryName(Application.ExecutablePath); } }
+    static string PresetPath { get { return Path.Combine(ExeDir, "WakfuFocus-calibrage.txt"); } }
+    public void LoadPreset()
+    {
+        try
+        {
+            if (!File.Exists(PresetPath)) return;
+            foreach (string line in File.ReadAllLines(PresetPath))
+                if (line.StartsWith("calib=")) { Calib c = Calib.Parse(line.Substring(6)); if (c != null) Calibs.Add(c); }
+            if (Calibs.Count > 0) ScreenDetect = true;
+        }
+        catch { }
+    }
+
+    void SavePreset()
+    {
+        try
+        {
+            List<string> pl = new List<string>();
+            foreach (Calib c in Calibs) pl.Add("calib=" + c.Serialize());
+            if (pl.Count > 0) File.WriteAllLines(PresetPath, pl.ToArray());
+        }
+        catch { }
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Dir);
+            List<string> lines = new List<string>();
+            lines.Add("next=" + Next.Serialize());
+            lines.Add("autofocus=" + (AutoFocus ? "1" : "0"));
+            lines.Add("directkeys=" + (DirectKeys ? "1" : "0"));
+            lines.Add("onlyinwakfu=" + (OnlyInWakfu ? "1" : "0"));
+            lines.Add("screendetect=" + (ScreenDetect ? "1" : "0"));
+            lines.Add("threshold=" + Threshold);
+            lines.Add("detectmode=" + DetectMode);
+            lines.Add("meter=" + (MeterOn ? "1" : "0")); lines.Add("mheal=" + (MHeal ? "1" : "0")); lines.Add("marmor=" + (MArmor ? "1" : "0")); lines.Add("mtaken=" + (MTaken ? "1" : "0")); lines.Add("mfoes=" + (MFoes ? "1" : "0")); lines.Add("mxp=" + (MXp ? "1" : "0")); lines.Add("mkeep=" + (MKeep ? "1" : "0")); lines.Add("msummon=" + (MSummon ? "1" : "0")); lines.Add("msession=" + (MSession ? "1" : "0")); lines.Add("meterx=" + MeterX); lines.Add("metery=" + MeterY);
+            lines.Add("charkeys=" + (CharKeys ? "1" : "0")); lines.Add("arrangemode=" + ArrangeMode); lines.Add("arrangeauto=" + (ArrangeAuto ? "1" : "0"));
+            for (int ci = 0; ci < 6; ci++) lines.Add("char" + (ci + 1) + "=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(CharName[ci] ?? "")) + "|" + (CharKey[ci] == null ? "" : CharKey[ci].Serialize()));
+            lines.Add("debug=" + (Debug ? "1" : "0")); lines.Add("calibkey=" + CalibKey.Serialize()); lines.Add("pretkey=" + PretKey.Serialize()); lines.Add("detectkey=" + DetectKey.Serialize());
+            foreach (Calib c in Calibs) lines.Add("calib=" + c.Serialize());
+            File.WriteAllLines(FilePath, lines.ToArray()); SavePreset();
+        }
+        catch { }
+    }
+
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    public static bool GetStartup()
+    {
+        try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey)) { return k != null && k.GetValue("WakfuFocus") != null; } }
+        catch { return false; }
+    }
+    public static void SetStartup(bool on)
+    {
+        try
+        {
+            using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey, true))
+            {
+                if (k == null) return;
+                if (on) k.SetValue("WakfuFocus", "\"" + Application.ExecutablePath + "\" --startup");
+                else if (k.GetValue("WakfuFocus") != null) k.DeleteValue("WakfuFocus");
+            }
+        }
+        catch { }
+    }
+}
+
+// ---------------------------------------------------------------- Fenetre de reglages
+// Couleurs de l'interface : bleu nuit, turquoise et or.
+public static class Theme
+{
+    public static readonly Color Bg = Color.FromArgb(11, 14, 30), Panel = Color.FromArgb(30, 28, 60), Hover = Color.FromArgb(64, 42, 98),
+        Text = Color.FromArgb(223, 246, 242), Muted = Color.FromArgb(200, 208, 232), Accent = Color.FromArgb(47, 200, 232), Gold = Color.FromArgb(236, 72, 153);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+
+    static Bitmap Nebula(Size sz)
+    {
+        Bitmap b = new Bitmap(Math.Max(1, sz.Width), Math.Max(1, sz.Height));
+        using (Graphics g = Graphics.FromImage(b))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Bg);
+            float rx = sz.Width * 0.95f, ry = sz.Height * 0.62f;
+            Glow(g, 0, 0, rx, ry, Color.FromArgb(175, 160, 32, 108));
+            Glow(g, sz.Width, sz.Height, rx, ry, Color.FromArgb(165, 18, 140, 185));
+            Random rnd = new Random(11);
+            for (int i = 0; i < 90; i++)
+            {
+                int x = rnd.Next(sz.Width), y = rnd.Next(sz.Height), a = rnd.Next(40, 150); float d = rnd.Next(10, 22) / 10f;
+                using (Brush br = new SolidBrush(Color.FromArgb(a, 255, 255, 255))) g.FillEllipse(br, x, y, d, d);
+            }
+        }
+        return b;
+    }
+
+    static void Glow(Graphics g, float cx, float cy, float rx, float ry, Color c)
+    {
+        using (GraphicsPath p = new GraphicsPath())
+        {
+            p.AddEllipse(cx - rx, cy - ry, 2 * rx, 2 * ry);
+            using (PathGradientBrush pb = new PathGradientBrush(p))
+            {
+                pb.CenterPoint = new PointF(cx, cy); pb.CenterColor = c; pb.SurroundColors = new Color[] { Color.FromArgb(0, c) };
+                g.FillPath(pb, p);
+            }
+        }
+    }
+
+    // Icones : police de symboles de Windows (Segoe Fluent Icons sur Windows 11, MDL2 sur Windows 10).
+    static Font gf; static bool gfTried;
+    public static Font GlyphFont
+    {
+        get
+        {
+            if (!gfTried)
+            {
+                gfTried = true;
+                foreach (string n in new string[] { "Segoe Fluent Icons", "Segoe MDL2 Assets" })
+                    try { Font f = new Font(n, 10f); if (f.Name == n) { gf = f; break; } f.Dispose(); } catch { }
+            }
+            return gf;
+        }
+    }
+    static Font sgf; public static Font SmallGlyph { get { if (sgf == null && GlyphFont != null) sgf = new Font(GlyphFont.FontFamily, 8.5f); return sgf; } }
+    public static void Ico(Control parent, Control c, string glyph, Color col)
+    {
+        if (GlyphFont == null) return;
+        Label g = new Label(); g.Text = glyph; g.Font = GlyphFont; g.ForeColor = col; g.BackColor = Color.Transparent;
+        g.TextAlign = ContentAlignment.MiddleCenter;
+        g.SetBounds(c.Left - 2, c.Top + (c.Height - 20) / 2, 22, 20); parent.Controls.Add(g);
+        c.Left += 22; c.Width -= 22;
+    }
+    public static void Header(Control parent, Label l, string glyph)
+    {
+        if (GlyphFont == null) return;
+        Label g = new Label(); g.Text = glyph; g.Font = GlyphFont; g.ForeColor = Gold; g.BackColor = Color.Transparent;
+        g.SetBounds(l.Left - 1, l.Top, 20, 18); parent.Controls.Add(g);
+        l.Left += 21; l.Width -= 21;
+    }
+
+    public static void Apply(Form f) { Apply(f, null); }
+    public static void Apply(Form f, Rectangle[] cards)
+    {
+        Bitmap bgi = Nebula(f.ClientSize);
+        if (cards != null) using (Graphics g = Graphics.FromImage(bgi))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            foreach (Rectangle r in cards) using (GraphicsPath p = NiceButton.Round(r, 18f))
+            {
+                using (Brush b = new SolidBrush(Color.FromArgb(150, 10, 12, 30))) g.FillPath(b, p);
+                using (Pen pn = new Pen(Color.FromArgb(55, 255, 255, 255))) g.DrawPath(pn, p);
+            }
+        }
+        f.BackgroundImage = bgi; f.BackgroundImageLayout = ImageLayout.None;
+        f.BackColor = Bg; f.ForeColor = Text;
+        foreach (Control c in f.Controls)
+        {
+            if (c is NiceButton) { c.ForeColor = Text; }
+            else if (c is Button)
+            {
+                Button b = (Button)c;
+                b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderColor = Accent; b.FlatAppearance.MouseOverBackColor = Hover;
+                b.BackColor = Panel; b.ForeColor = Text; b.Cursor = Cursors.Hand;
+                if (b == f.AcceptButton) { b.BackColor = Accent; b.ForeColor = Bg; b.FlatAppearance.MouseOverBackColor = Color.FromArgb(130, 225, 245); b.Font = new Font(f.Font, FontStyle.Bold); }
+            }
+            else if (c is ComboBox) { c.BackColor = Panel; c.ForeColor = Text; ((ComboBox)c).FlatStyle = FlatStyle.Flat; }
+            else if (c is TextBox) { c.BackColor = Panel; c.ForeColor = Text; ((TextBox)c).BorderStyle = BorderStyle.FixedSingle; }
+            else if (c is Label) { c.ForeColor = c.ForeColor == Color.DimGray ? Muted : Text; c.BackColor = Color.Transparent; }
+            else { c.ForeColor = Text; c.BackColor = Color.Transparent; }
+        }
+        f.Paint += delegate(object s, PaintEventArgs e)
+        {
+            using (LinearGradientBrush br = new LinearGradientBrush(new Rectangle(0, 0, Math.Max(1, f.ClientSize.Width), 4), Gold, Accent, 0f))
+                e.Graphics.FillRectangle(br, 0, 0, f.ClientSize.Width, 4);
+        };
+        try { int on = 1; DwmSetWindowAttribute(f.Handle, 20, ref on, 4); } catch { }
+    }
+
+    class Colors : ProfessionalColorTable
+    {
+        public override Color MenuItemSelected { get { return Hover; } }
+        public override Color MenuItemBorder { get { return Accent; } }
+        public override Color MenuBorder { get { return Accent; } }
+        public override Color ToolStripDropDownBackground { get { return Bg; } }
+        public override Color ImageMarginGradientBegin { get { return Bg; } }
+        public override Color ImageMarginGradientMiddle { get { return Bg; } }
+        public override Color ImageMarginGradientEnd { get { return Bg; } }
+        public override Color SeparatorDark { get { return Panel; } }
+        public override Color SeparatorLight { get { return Panel; } }
+    }
+
+    public static void Menu(ContextMenuStrip m)
+    {
+        m.Renderer = new ToolStripProfessionalRenderer(new Colors());
+        m.BackColor = Bg; m.ForeColor = Text;
+        foreach (ToolStripItem i in m.Items) i.ForeColor = Text;
+    }
+}
+
+// Bouton dessine a la main : coins arrondis, degrade, survol, voyant optionnel.
+public class NiceButton : Button
+{
+    public int Kind = 0;                 // 0 normal, 1 principal (cyan), 2 rose
+    public bool Led = false, On = false; // voyant a gauche
+    public string Glyph; // icone a gauche du texte
+    bool hov, down;
+    public NiceButton()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        Cursor = Cursors.Hand; TabStop = false;
+    }
+    protected override void OnMouseEnter(EventArgs e) { hov = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hov = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+    protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
+    protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+    public static GraphicsPath Round(RectangleF r, float d)
+    {
+        GraphicsPath p = new GraphicsPath();
+        p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure(); return p;
+    }
+    protected override void OnPaintBackground(PaintEventArgs e) { }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        if (Parent != null)
+        {
+            GraphicsState st = g.Save();
+            g.TranslateTransform(-Left, -Top);
+            PaintEventArgs pe = new PaintEventArgs(g, Bounds);
+            InvokePaintBackground(Parent, pe); InvokePaint(Parent, pe);
+            g.Restore(st);
+        }
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        Color c1, c2, bd, fg;
+        if (Kind == 1) { c1 = Color.FromArgb(92, 224, 245); c2 = Color.FromArgb(26, 158, 198); bd = Color.FromArgb(160, 238, 250); fg = Color.FromArgb(6, 18, 32); }
+        else if (Kind == 2) { c1 = Color.FromArgb(248, 108, 178); c2 = Color.FromArgb(204, 46, 126); bd = Color.FromArgb(255, 176, 214); fg = Color.White; }
+        else { c1 = Color.FromArgb(54, 52, 102); c2 = Color.FromArgb(30, 29, 62); bd = Color.FromArgb(88, 94, 146); fg = Theme.Text; }
+        if (hov)
+        {
+            if (Kind == 0) { c1 = Color.FromArgb(78, 60, 130); c2 = Color.FromArgb(46, 36, 88); bd = Theme.Accent; }
+            else { c1 = ControlPaint.Light(c1, 0.35f); c2 = ControlPaint.Light(c2, 0.25f); }
+        }
+        if (down) { Color t = c1; c1 = ControlPaint.Dark(c2, 0.05f); c2 = ControlPaint.Dark(t, 0.05f); }
+        if (!Enabled) { c1 = Color.FromArgb(36, 36, 56); c2 = Color.FromArgb(30, 30, 48); bd = Color.FromArgb(60, 62, 86); fg = Color.FromArgb(120, 126, 150); }
+        RectangleF r = new RectangleF(0.5f, 0.5f, Width - 2f, Height - 3f);
+        using (GraphicsPath sh = Round(new RectangleF(r.X, r.Y + 2f, r.Width, r.Height), 12f)) using (Brush sb = new SolidBrush(Color.FromArgb(80, 0, 0, 0))) g.FillPath(sb, sh);
+        using (GraphicsPath p = Round(r, 12f))
+        {
+            using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, -1, Width, Height + 2), c1, c2, 90f)) g.FillPath(br, p);
+            using (Pen hl = new Pen(Color.FromArgb(Kind == 0 ? 34 : 90, 255, 255, 255))) g.DrawLine(hl, r.X + 7, r.Y + 1.5f, r.Right - 7, r.Y + 1.5f);
+            using (Pen pn = new Pen(bd)) g.DrawPath(pn, p);
+        }
+        Rectangle tr = new Rectangle(0, 0, Width, Height - 2);
+        if (Led)
+        {
+            float cy = (Height - 2) / 2f; Color lc = On ? Color.FromArgb(84, 238, 150) : Color.FromArgb(112, 114, 140);
+            if (On) using (Brush gl = new SolidBrush(Color.FromArgb(60, lc))) g.FillEllipse(gl, 10, cy - 9, 18, 18);
+            using (Brush lb = new SolidBrush(lc)) g.FillEllipse(lb, 14, cy - 5, 10, 10);
+            tr = new Rectangle(22, 0, Width - 26, Height - 2);
+        }
+        Font ft = Kind == 0 ? Font : new Font(Font, FontStyle.Bold);
+        if (!string.IsNullOrEmpty(Glyph) && Theme.GlyphFont != null)
+        {
+            Size ts = TextRenderer.MeasureText(Text, ft); int gw = 16, total = gw + 6 + ts.Width;
+            int x0 = Math.Max(tr.X + 6, tr.X + (tr.Width - total) / 2);
+            TextRenderer.DrawText(g, Glyph, Theme.GlyphFont, new Rectangle(x0, tr.Y, gw, tr.Height), fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, Text, ft, new Rectangle(x0 + gw + 6, tr.Y, Math.Max(1, tr.Right - (x0 + gw + 6) - 4), tr.Height), fg, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+        else TextRenderer.DrawText(g, Text, ft, tr, fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        if (Kind != 0) ft.Dispose();
+    }
+}
+
+// Fenetre "Plus d'options" : touches par perso et rangement des fenetres.
+// ---------------------------------------------------------------- Compteur de degats
+// Lit le journal de chat que Wakfu ecrit sur le PC (lecture seule). Rien n'est envoye au jeu.
+public class MeterRow
+{
+    public string Name; public long Dmg, Heal, Taken, Armor, SumDmg; public int Hits; public bool Cast;
+    public Dictionary<string, long> Spells = new Dictionary<string, long>();
+    public MeterRow Copy() { MeterRow r = (MeterRow)MemberwiseClone(); r.Spells = new Dictionary<string, long>(Spells); return r; }
+    public void AddSpell(string label, long n) { if (string.IsNullOrEmpty(label)) label = "?"; long v; Spells.TryGetValue(label, out v); Spells[label] = v + n; }
+    public void Merge(MeterRow o)
+    {
+        Dmg += o.Dmg; SumDmg += o.SumDmg; Heal += o.Heal; Taken += o.Taken; Armor += o.Armor; Hits += o.Hits; Cast |= o.Cast;
+        foreach (KeyValuePair<string, long> kv in o.Spells) AddSpell(kv.Key, kv.Value);
+    }
+    public List<KeyValuePair<string, long>> TopSpells()
+    {
+        List<KeyValuePair<string, long>> l = new List<KeyValuePair<string, long>>(Spells);
+        l.Sort((a, b) => b.Value.CompareTo(a.Value));
+        if (l.Count > 5) l.RemoveRange(5, l.Count - 5);
+        return l;
+    }
+}
+
+public class XpRow { public string Name; public long Gained, Remaining; public XpRow Copy() { return (XpRow)MemberwiseClone(); } }
+
+public class FightStats
+{
+    public Dictionary<string, MeterRow> Rows = new Dictionary<string, MeterRow>();
+    public bool Active, Ended; public string Caster, CastSpell;
+    public Func<string, bool> IsAlly; // tes persos : les coups entre eux ne comptent pas comme degats
+    // Qui a cree quoi pendant le combat : invocations, etats (poisons...), sorts deja lances.
+    Dictionary<string, string> summonOwner = new Dictionary<string, string>(), effectOwner = new Dictionary<string, string>();
+    static System.Text.RegularExpressions.Regex Rx(string p) { return new System.Text.RegularExpressions.Regex(p); }
+    static readonly System.Text.RegularExpressions.Regex CastRx = Rx(@"^(.+?) lance le sort (.+?)(?: \(Critiques\))?$");
+    static readonly System.Text.RegularExpressions.Regex SummonRx = Rx(@"^(.+?)\s?: (?:Invoque|Pose) un\(e\) (.+?)\s*$");
+    static readonly System.Text.RegularExpressions.Regex PvRx = Rx(@"^(.+?)\s?: ([+-])([\d\s  ]+) PV\b\s*(.*)$");
+    static readonly System.Text.RegularExpressions.Regex ArmRx = Rx(@"^(.+?)\s?: ([\d\s  ]+) Armure\s*(.*)$");
+    static readonly System.Text.RegularExpressions.Regex StateRx = Rx(@"^(.+?)\s?: (.+?) \((?:Niv\. \d+|[+-]\d+ Niv\.)\)(.*)$");
+    static readonly System.Text.RegularExpressions.Regex CreatureRx = Rx(@"^(.+?)\s?: Invoque une cr\u00e9ature du Gobgob");
+    string pendingCreature;
+    static readonly System.Text.RegularExpressions.Regex TurnEndRx = Rx(@"secondes? reportées? pour le tour suivant");
+    static readonly System.Text.RegularExpressions.Regex ParRx = Rx(@"\(([^()]*)\)");
+    static readonly List<string> NotSource = new List<string>(new string[] { "feu", "eau", "terre", "air", "neutre", "lumière", "stasis", "parade !", "critiques", "critique" });
+
+    MeterRow Row(string n) { MeterRow r; if (!Rows.TryGetValue(n, out r)) { r = new MeterRow(); r.Name = n; Rows[n] = r; } return r; }
+    public static long Num(string s) { long v = 0; foreach (char c in s) if (c >= '0' && c <= '9') v = v * 10 + (c - '0'); return v; }
+    static string Norm(string s) { return s.Trim().ToLowerInvariant(); }
+
+    // Une invocation est comptee pour son invocateur.
+    string Owner(string name)
+    {
+        for (int i = 0; i < 5; i++) { string o; if (!summonOwner.TryGetValue(Norm(name), out o) || o == name) break; name = o; }
+        return name;
+    }
+
+    // Le nom entre parentheses a la fin d'une ligne : "(Terre) (Terrain infecte)" -> "Terrain infecte".
+    static string SourceTag(string tail)
+    {
+        System.Text.RegularExpressions.MatchCollection mc = ParRx.Matches(tail);
+        for (int i = mc.Count - 1; i >= 0; i--) { string v = mc[i].Groups[1].Value.Trim(); if (v.Length > 0 && !NotSource.Contains(v.ToLowerInvariant())) return v; }
+        return null;
+    }
+
+    string SourceOwner(string src)
+    {
+        string k = Norm(src), by;
+        if (summonOwner.TryGetValue(k, out by) || effectOwner.TryGetValue(k, out by)) return Owner(by);
+        return null;
+    }
+
+    // Auteur d'un effet : la source nommee si on la connait, sinon le dernier lanceur du tour en cours.
+    string Author(string tail, out bool summon)
+    {
+        summon = false; string src = SourceTag(tail), by;
+        if (src != null)
+        {
+            if (summonOwner.TryGetValue(Norm(src), out by)) { summon = true; return Owner(by); }
+            if (effectOwner.TryGetValue(Norm(src), out by)) { string o = Owner(by); summon = o != by; return o; }
+        }
+        if (Caster != null) { string o = Owner(Caster); summon = o != Caster; return o; }
+        return null;
+    }
+    string Author(string tail) { bool sm; return Author(tail, out sm); }
+
+    public void Feed(string msg)
+    {
+        if (msg.StartsWith("Combat termin")) { if (Active) { Active = false; Ended = true; } return; }
+        System.Text.RegularExpressions.Match m = CastRx.Match(msg);
+        if (m.Success)
+        {
+            if (!Active) { Rows.Clear(); summonOwner.Clear(); effectOwner.Clear(); pendingCreature = null; Active = true; Ended = false; }
+            Caster = m.Groups[1].Value.Trim(); CastSpell = m.Groups[2].Value.Trim();
+            effectOwner[Norm(CastSpell)] = Caster;
+            Row(Owner(Caster)).Cast = true; return;
+        }
+        if (!Active) return;
+        // Creature du Gobgob : nommee par la ligne qui suit son invocation.
+        if (pendingCreature != null) { int c = msg.IndexOf(": "); if (c > 0) { string nm = msg.Substring(0, c).Trim(); if (nm != pendingCreature) summonOwner[Norm(nm)] = pendingCreature; } pendingCreature = null; }
+        System.Text.RegularExpressions.Match cr = CreatureRx.Match(msg); if (cr.Success) { pendingCreature = cr.Groups[1].Value.Trim(); return; }
+        if (TurnEndRx.IsMatch(msg)) { Caster = null; CastSpell = null; return; }
+        m = SummonRx.Match(msg);
+        if (m.Success) { summonOwner[Norm(m.Groups[2].Value)] = m.Groups[1].Value.Trim(); return; }
+        m = PvRx.Match(msg);
+        if (m.Success)
+        {
+            string tail = m.Groups[4].Value, target = m.Groups[1].Value.Trim(), victim = Owner(target), who = null; bool viaS; who = Author(tail, out viaS); long n = Num(m.Groups[3].Value);
+            if (m.Groups[2].Value == "-")
+            {
+                if (victim == target && who != victim) Row(victim).Taken += n;
+                if (who == null || who == victim || (IsAlly != null && IsAlly(who) && IsAlly(victim))) return;
+                MeterRow r = Row(who); r.Dmg += n; r.Hits++; if (viaS) r.SumDmg += n; r.AddSpell(SourceTag(tail) ?? CastSpell, n);
+            }
+            else if (who != null) Row(who).Heal += n;
+            return;
+        }
+        m = ArmRx.Match(msg);
+        if (m.Success) { string who = Author(m.Groups[3].Value); if (who != null) Row(who).Armor += Num(m.Groups[2].Value); return; }
+        m = StateRx.Match(msg);
+        if (m.Success)
+        {
+            string src = SourceTag(m.Groups[3].Value), known = src != null ? SourceOwner(src) : null, by = known ?? Caster;
+            if (by != null)
+            {
+                effectOwner[Norm(m.Groups[2].Value)] = by;
+                if (src != null && known == null && !Rows.ContainsKey(src)) effectOwner[Norm(src)] = by;
+            }
+        }
+    }
+}
+
+public class Meter
+{
+    public readonly object Lock = new object();
+    FightStats raw = new FightStats(), dedup = new FightStats();
+    List<KeyValuePair<long, string>> pend = new List<KeyValuePair<long, string>>();
+    Dictionary<string, MeterRow> session = new Dictionary<string, MeterRow>();
+    Dictionary<string, XpRow> xp = new Dictionary<string, XpRow>();
+    DateTime start = DateTime.UtcNow;
+    int total, matched; bool lastDual;
+    public volatile bool Run; public volatile string LogPath;
+    public Func<string, bool> IsAlly { set { raw.IsAlly = value; dedup.IsAlly = value; } }
+    static readonly System.Text.RegularExpressions.Regex LineRx = new System.Text.RegularExpressions.Regex(@"(\d\d):(\d\d):(\d\d),(\d{3}).*?- \[Information \(combat\)\] (.*)$");
+    static readonly System.Text.RegularExpressions.Regex XpRx = new System.Text.RegularExpressions.Regex(@"^(.+?) : \+([\d\s  ]+) points d'XP\.(?:.*Prochain niveau dans : ([\d\s  ]+))?");
+
+    // Avec deux clients ouverts, chaque ligne est ecrite deux fois : on apparie chaque ligne
+    // avec sa copie (moins de 2 s d'ecart) et on ne compte la paire qu'une fois.
+    public void FeedLine(string line)
+    {
+        System.Text.RegularExpressions.Match m = LineRx.Match(line);
+        if (!m.Success) return;
+        long t = ((long.Parse(m.Groups[1].Value) * 60 + long.Parse(m.Groups[2].Value)) * 60 + long.Parse(m.Groups[3].Value)) * 1000 + long.Parse(m.Groups[4].Value);
+        string msg = m.Groups[5].Value.TrimEnd();
+        lock (Lock)
+        {
+            bool was = raw.Active;
+            raw.Feed(msg);
+            if (raw.Active && !was) { total = 0; matched = 0; }
+            pend.RemoveAll(p => t - p.Key > 2000 || t < p.Key);
+            total++;
+            int i = pend.FindIndex(p => p.Value == msg);
+            if (i >= 0) { pend.RemoveAt(i); matched++; }
+            else
+            {
+                pend.Add(new KeyValuePair<long, string>(t, msg));
+                dedup.Feed(msg);
+                System.Text.RegularExpressions.Match x = XpRx.Match(msg);
+                if (x.Success)
+                {
+                    string n = x.Groups[1].Value.Trim(); XpRow r;
+                    if (!xp.TryGetValue(n, out r)) { r = new XpRow(); r.Name = n; xp[n] = r; }
+                    r.Gained += FightStats.Num(x.Groups[2].Value);
+                    if (x.Groups[3].Success) r.Remaining = FightStats.Num(x.Groups[3].Value);
+                }
+            }
+            // Fin du combat : on l'ajoute au total de la session.
+            if (was && !raw.Active)
+                foreach (MeterRow r in (Dual ? dedup : raw).Rows.Values)
+                { MeterRow s; if (session.TryGetValue(r.Name, out s)) s.Merge(r); else session[r.Name] = r.Copy(); }
+            if (was && !raw.Active) Save();
+        }
+    }
+
+    public bool Dual { get { if (total >= 6) lastDual = matched * 2 >= total * 0.7; return lastDual; } }
+
+    public string SavePath = Path.Combine(Settings.Dir, "compteur.txt");
+    public bool Persist; double baseHours;
+    static string B64(string s) { return Convert.ToBase64String(Encoding.UTF8.GetBytes(s)); }
+    static string U64(string s) { return Encoding.UTF8.GetString(Convert.FromBase64String(s)); }
+
+    // Sauvegarde du total de la session et de l'XP (a chaque fin de combat et a la fermeture).
+    public void Save()
+    {
+        if (!Persist) return;
+        lock (Lock)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(SavePath));
+                List<string> l = new List<string>();
+                l.Add("h|" + (baseHours + (DateTime.UtcNow - start).TotalHours).ToString(CultureInfo.InvariantCulture));
+                foreach (MeterRow r in session.Values)
+                {
+                    l.Add("d|" + B64(r.Name) + "|" + r.Dmg + "|" + r.Heal + "|" + r.Taken + "|" + r.Armor + "|" + r.Hits + "|" + (r.Cast ? 1 : 0) + "|" + r.SumDmg);
+                    foreach (KeyValuePair<string, long> kv in r.Spells) l.Add("s|" + B64(r.Name) + "|" + B64(kv.Key) + "|" + kv.Value);
+                }
+                foreach (XpRow x in xp.Values) l.Add("x|" + B64(x.Name) + "|" + x.Gained + "|" + x.Remaining);
+                File.WriteAllLines(SavePath, l.ToArray());
+            }
+            catch { }
+        }
+    }
+
+    public void Load()
+    {
+        lock (Lock)
+        {
+            try
+            {
+                if (!File.Exists(SavePath)) return;
+                foreach (string line in File.ReadAllLines(SavePath))
+                {
+                    string[] p = line.Split('|');
+                    try
+                    {
+                        if (p[0] == "h") baseHours = double.Parse(p[1], CultureInfo.InvariantCulture);
+                        else if (p[0] == "d") { MeterRow r = new MeterRow(); r.Name = U64(p[1]); r.Dmg = long.Parse(p[2]); r.Heal = long.Parse(p[3]); r.Taken = long.Parse(p[4]); r.Armor = long.Parse(p[5]); r.Hits = int.Parse(p[6]); r.Cast = p[7] == "1"; if (p.Length > 8) r.SumDmg = long.Parse(p[8]); session[r.Name] = r; }
+                        else if (p[0] == "s") { MeterRow r; if (session.TryGetValue(U64(p[1]), out r)) r.Spells[U64(p[2])] = long.Parse(p[3]); }
+                        else if (p[0] == "x") { XpRow x = new XpRow(); x.Name = U64(p[1]); x.Gained = long.Parse(p[2]); x.Remaining = long.Parse(p[3]); xp[x.Name] = x; }
+                    }
+                    catch { }
+                }
+                start = DateTime.UtcNow;
+            }
+            catch { }
+        }
+    }
+
+    public void ResetSession() { lock (Lock) { session.Clear(); xp.Clear(); start = DateTime.UtcNow; baseHours = 0; } Save(); }
+
+    // Copie de l'etat pour l'affichage : combat en cours, ou total de la session.
+    public List<MeterRow> Snapshot(bool sess, out bool active, out bool ended, out bool dual)
+    {
+        lock (Lock)
+        {
+            dual = Dual; FightStats f = dual ? dedup : raw;
+            active = f.Active; ended = f.Ended;
+            Dictionary<string, MeterRow> acc = new Dictionary<string, MeterRow>();
+            if (sess) foreach (MeterRow x in session.Values) acc[x.Name] = x.Copy();
+            if (!sess || f.Active)
+                foreach (MeterRow x in f.Rows.Values) { MeterRow s; if (acc.TryGetValue(x.Name, out s)) s.Merge(x); else acc[x.Name] = x.Copy(); }
+            List<MeterRow> r = new List<MeterRow>();
+            foreach (MeterRow x in acc.Values) if (x.Cast || x.Dmg > 0 || x.Heal > 0 || x.Armor > 0) r.Add(x);
+            r.Sort((a, b) => b.Dmg.CompareTo(a.Dmg));
+            return r;
+        }
+    }
+
+    public List<XpRow> XpSnapshot(out double hours)
+    {
+        lock (Lock)
+        {
+            hours = baseHours + (DateTime.UtcNow - start).TotalHours;
+            List<XpRow> r = new List<XpRow>();
+            foreach (XpRow x in xp.Values) if (x.Gained > 0) r.Add(x.Copy());
+            r.Sort((a, b) => b.Gained.CompareTo(a.Gained));
+            return r;
+        }
+    }
+
+    public static string FindLog()
+    {
+        string ad = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        string[] c = {
+            Path.Combine(ad, @"zaap2\repositories\production\wakfu\main\windows\logs\logs\wakfu_chat.log"),
+            Path.Combine(ad, @"zaap2\repositories\production\wakfu\beta\windows\logs\logs\wakfu_chat.log"),
+            Path.Combine(ad, @"zaap\gamesLogs\wakfu\logs\wakfu_chat.log") };
+        string best = null; DateTime bt = DateTime.MinValue;
+        foreach (string p in c) try { if (File.Exists(p)) { DateTime w = File.GetLastWriteTimeUtc(p); if (w > bt) { bt = w; best = p; } } } catch { }
+        return best;
+    }
+
+    public void TailLoop()
+    {
+        long pos = -1; string path = null; StringBuilder part = new StringBuilder(); DateTime nextFind = DateTime.MinValue;
+        while (Run)
+        {
+            try
+            {
+                if (DateTime.UtcNow >= nextFind) { string p = FindLog(); nextFind = DateTime.UtcNow.AddSeconds(30); if (p != path) { path = p; pos = -1; LogPath = p; part.Length = 0; } }
+                if (path != null) using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    if (pos < 0) pos = fs.Length; else if (fs.Length < pos) pos = 0;
+                    if (fs.Length > pos)
+                    {
+                        fs.Position = pos; byte[] buf = new byte[fs.Length - pos]; int n = fs.Read(buf, 0, buf.Length); pos += n;
+                        part.Append(Encoding.UTF8.GetString(buf, 0, n));
+                        string all = part.ToString(); int last = all.LastIndexOf('\n');
+                        if (last >= 0) { part.Length = 0; part.Append(all.Substring(last + 1)); foreach (string l in all.Substring(0, last).Split('\n')) FeedLine(l.TrimEnd('\r')); }
+                    }
+                }
+            }
+            catch { }
+            Thread.Sleep(300);
+        }
+    }
+
+    // Test : rejoue la fin d'un journal et renvoie le dernier combat, la session et l'XP.
+    public static string Replay(string path, int n)
+    {
+        string txt; using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (StreamReader sr = new StreamReader(fs, Encoding.UTF8)) txt = sr.ReadToEnd();
+        string[] ls = txt.Split('\n'); Meter mt = new Meter();
+        for (int i = Math.Max(0, ls.Length - n); i < ls.Length; i++) mt.FeedLine(ls[i].TrimEnd('\r'));
+        bool a, e, d; StringBuilder sb = new StringBuilder();
+        foreach (MeterRow r in mt.Snapshot(false, out a, out e, out d))
+        {
+            sb.AppendLine(r.Name + " dmg=" + r.Dmg + " hits=" + r.Hits + " heal=" + r.Heal + " taken=" + r.Taken + " armor=" + r.Armor);
+            foreach (KeyValuePair<string, long> kv in r.TopSpells()) sb.AppendLine("    " + kv.Key + " = " + kv.Value);
+        }
+        sb.AppendLine("--- session");
+        foreach (MeterRow r in mt.Snapshot(true, out a, out e, out d)) sb.AppendLine(r.Name + " dmg=" + r.Dmg);
+        sb.AppendLine("--- xp"); double h;
+        foreach (XpRow x in mt.XpSnapshot(out h)) sb.AppendLine(x.Name + " +" + x.Gained + " reste " + x.Remaining);
+        return "dual=" + d + "\r\n" + sb;
+    }
+}
+
+// Petite fenetre par-dessus le jeu : ne prend jamais le focus, se deplace a la souris.
+public class MeterForm : Form
+{
+    Meter meter; WakfuFocusApp app; Settings s;
+    List<MeterRow> rows = new List<MeterRow>(); List<XpRow> xps = new List<XpRow>(); double xpHours;
+    List<KeyValuePair<int, string>> rowY = new List<KeyValuePair<int, string>>();
+    string state = "", expanded = null;
+    List<KeyValuePair<ToolStripMenuItem, Func<bool>>> opts = new List<KeyValuePair<ToolStripMenuItem, Func<bool>>>();
+    bool drag, moved; Point dragFrom; System.Windows.Forms.Timer tm; Font small, bold, smallBold;
+    static readonly System.Globalization.NumberFormatInfo Nfi = new System.Globalization.NumberFormatInfo { NumberGroupSeparator = " ", NumberDecimalSeparator = "," };
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80 | 0x8; return cp; } }
+
+    public MeterForm(Meter m, Settings set, WakfuFocusApp owner)
+    {
+        meter = m; s = set; app = owner;
+        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
+        BackColor = Theme.Bg; Opacity = 0.9; DoubleBuffered = true; Font = new Font("Segoe UI", 9f);
+        small = new Font("Segoe UI", 8f); bold = new Font("Segoe UI", 9.5f, FontStyle.Bold); smallBold = new Font("Segoe UI", 8f, FontStyle.Bold);
+        Size = new Size(390, 56);
+        Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+        Point loc = new Point(s.MeterX, s.MeterY);
+        bool ok = false; foreach (Screen sc in Screen.AllScreens) if (sc.WorkingArea.Contains(loc)) ok = true;
+        Location = ok ? loc : new Point(wa.Right - 410, wa.Top + 140);
+        ContextMenuStrip cm = new ContextMenuStrip();
+        AddOpt(cm, "Total de la session (au lieu du combat en cours)", delegate { return s.MSession; }, delegate (bool v) { s.MSession = v; });
+        cm.Items.Add(new ToolStripMenuItem("Remettre la session à zéro (dégâts et XP)", null, delegate { meter.ResetSession(); Rebuild(); }));
+        cm.Items.Add(new ToolStripSeparator());
+        AddOpt(cm, "Afficher l'XP par heure", delegate { return s.MXp; }, delegate (bool v) { s.MXp = v; });
+        AddOpt(cm, "Afficher les dégâts reçus", delegate { return s.MTaken; }, delegate (bool v) { s.MTaken = v; });
+        AddOpt(cm, "Afficher les soins donnés", delegate { return s.MHeal; }, delegate (bool v) { s.MHeal = v; });
+        AddOpt(cm, "Afficher l'armure donnée", delegate { return s.MArmor; }, delegate (bool v) { s.MArmor = v; });
+        AddOpt(cm, "Afficher la part des invocations", delegate { return s.MSummon; }, delegate (bool v) { s.MSummon = v; });
+        AddOpt(cm, "Afficher les ennemis", delegate { return s.MFoes; }, delegate (bool v) { s.MFoes = v; });
+        cm.Items.Add(new ToolStripSeparator());
+        cm.Items.Add(new ToolStripMenuItem("Masquer le compteur", null, delegate { app.SetMeter(false); }));
+        cm.Items.Add(new ToolStripMenuItem("Plus de r\u00e9glages\u2026", null, delegate { app.OpenAdvanced(); }));
+        cm.Opening += delegate { foreach (KeyValuePair<ToolStripMenuItem, Func<bool>> kv in opts) kv.Key.Checked = kv.Value(); };
+        Theme.Menu(cm); ContextMenuStrip = cm;
+        tm = new System.Windows.Forms.Timer(); tm.Interval = 500; tm.Tick += delegate { Rebuild(); }; tm.Start();
+        Rebuild();
+    }
+
+    void AddOpt(ContextMenuStrip cm, string text, Func<bool> get, Action<bool> set)
+    {
+        ToolStripMenuItem it = new ToolStripMenuItem(text); it.Checked = get(); opts.Add(new KeyValuePair<ToolStripMenuItem, Func<bool>>(it, get));
+        it.Click += delegate { set(!get()); it.Checked = get(); s.Save(); Rebuild(); };
+        cm.Items.Add(it);
+    }
+
+    void Rebuild()
+    {
+        if (!Visible && IsHandleCreated) return;
+        bool a, e, d; List<MeterRow> r = meter.Snapshot(s.MSession, out a, out e, out d);
+        if (!s.MFoes) r.RemoveAll(x => !app.IsOwnChar(x.Name));
+        if (r.Count > 10) r.RemoveRange(10, r.Count - 10);
+        rows = r;
+        xps = s.MXp ? meter.XpSnapshot(out xpHours) : new List<XpRow>();
+        if (xps.Count > 8) xps.RemoveRange(8, xps.Count - 8);
+        state = (s.MSession ? "total de la session" : a ? "combat en cours" : e ? "combat terminé" : meter.LogPath == null ? "journal Wakfu introuvable" : "en attente") + (d && (a || e) ? "  ·  2 clients" : "");
+        int h = 34 + (rows.Count == 0 ? 22 : 0);
+        foreach (MeterRow x in rows) h += 22 + (x.Name == expanded ? x.TopSpells().Count * 17 + 3 : 0);
+        if (xps.Count > 0) h += 26 + xps.Count * 18;
+        if (Height != h) Height = h;
+        Invalidate();
+    }
+
+    static string Short(double v) { return v >= 1e6 ? (v / 1e6).ToString("0.0", Nfi) + " M" : v >= 1e3 ? (v / 1e3).ToString("0", Nfi) + " k" : v.ToString("0", Nfi); }
+    static string Dur(double hours) { if (hours >= 100) return "+100 h"; int m = (int)Math.Ceiling(hours * 60); return m >= 60 ? (m / 60) + " h " + (m % 60).ToString("00") : m + " min"; }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        TextFormatFlags L = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix, R = TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
+        using (LinearGradientBrush br = new LinearGradientBrush(new Rectangle(0, 0, Width, 3), Theme.Gold, Theme.Accent, 0f)) g.FillRectangle(br, 0, 0, Width, 3);
+        using (Pen p = new Pen(Color.FromArgb(70, 110, 150))) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+        if (Theme.GlyphFont != null) TextRenderer.DrawText(g, "\uE945", Theme.GlyphFont, new Rectangle(6, 6, 18, 20), Color.FromArgb(255, 190, 90), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, "D\u00e9g\u00e2ts", bold, new Point(Theme.GlyphFont != null ? 25 : 7, 7), Theme.Text);
+        TextRenderer.DrawText(g, state, small, new Rectangle(80, 8, Width - 88, 18), Theme.Muted, R);
+        int y = 30; long max = 1; rowY.Clear();
+        foreach (MeterRow r in rows) if (r.Dmg > max) max = r.Dmg;
+        if (rows.Count == 0) { TextRenderer.DrawText(g, "Lance un combat…", small, new Point(8, y + 2), Theme.Muted); y += 22; }
+        foreach (MeterRow r in rows)
+        {
+            rowY.Add(new KeyValuePair<int, string>(y, r.Name));
+            bool own = app.IsOwnChar(r.Name);
+            int w = (int)((Width - 16) * r.Dmg / max);
+            using (Brush b = new SolidBrush(own ? Color.FromArgb(24, 120, 160) : Color.FromArgb(110, 40, 80))) g.FillRectangle(b, 8, y, Math.Max(w, 2), 19);
+            List<string> eg = new List<string>(); List<Color> ec = new List<Color>(); List<long> ev = new List<long>();
+            if (s.MSummon && r.SumDmg > 0) { eg.Add(""); ec.Add(Color.FromArgb(190, 165, 255)); ev.Add(r.SumDmg); }
+            if (s.MTaken && r.Taken > 0) { eg.Add(""); ec.Add(Color.FromArgb(255, 125, 125)); ev.Add(r.Taken); }
+            if (s.MHeal && r.Heal > 0) { eg.Add(""); ec.Add(Color.FromArgb(120, 230, 150)); ev.Add(r.Heal); }
+            if (s.MArmor && r.Armor > 0) { eg.Add(""); ec.Add(Color.FromArgb(240, 200, 110)); ev.Add(r.Armor); }
+            Font gfnt = Theme.SmallGlyph; int xr = Width - 106;
+            for (int k = eg.Count - 1; k >= 0; k--)
+            {
+                string v = ev[k].ToString("#,0", Nfi); int tw = TextRenderer.MeasureText(v, small).Width;
+                xr -= tw; TextRenderer.DrawText(g, v, small, new Rectangle(xr, y, tw, 19), ec[k], R);
+                if (gfnt != null) { xr -= 15; TextRenderer.DrawText(g, eg[k], gfnt, new Rectangle(xr, y, 15, 19), ec[k], TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter); }
+                xr -= 8;
+            }
+            TextRenderer.DrawText(g, r.Name, Font, new Rectangle(11, y, Math.Max(20, xr - 11), 19), Theme.Text, L);
+            if (gfnt != null) TextRenderer.DrawText(g, "", gfnt, new Rectangle(Width - 102, y, 15, 19), Color.FromArgb(255, 190, 90), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, r.Dmg.ToString("#,0", Nfi), Font, new Rectangle(Width - 86, y, 78, 19), Theme.Text, R);
+            y += 22;
+            if (r.Name == expanded)
+            {
+                foreach (KeyValuePair<string, long> kv in r.TopSpells())
+                {
+                    TextRenderer.DrawText(g, kv.Key, small, new Rectangle(24, y, Width - 170, 16), Theme.Muted, L);
+                    TextRenderer.DrawText(g, kv.Value.ToString("#,0", Nfi) + "   " + (r.Dmg > 0 ? (100 * kv.Value / r.Dmg) : 0) + " %", small, new Rectangle(Width - 150, y, 142, 16), Theme.Muted, R);
+                    y += 17;
+                }
+                y += 3;
+            }
+        }
+        if (xps.Count > 0)
+        {
+            y += 4;
+            using (Pen p = new Pen(Color.FromArgb(50, 60, 90))) g.DrawLine(p, 8, y, Width - 9, y);
+            if (Theme.SmallGlyph != null) TextRenderer.DrawText(g, "\uE734", Theme.SmallGlyph, new Rectangle(7, y + 3, 15, 17), Theme.Gold, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, "XP par heure", smallBold, new Rectangle(Theme.SmallGlyph != null ? 23 : 8, y + 3, 120, 17), Theme.Gold, L);
+            TextRenderer.DrawText(g, "depuis " + Dur(xpHours), small, new Rectangle(130, y + 3, Width - 138, 17), Theme.Muted, R);
+            y += 22;
+            foreach (XpRow x in xps)
+            {
+                double rate = xpHours > 1.0 / 120 ? x.Gained / xpHours : 0;
+                string t = (rate > 0 ? Short(rate) + "/h" : "—") + (rate > 0 && x.Remaining > 0 ? "   ·   niveau dans " + Dur(x.Remaining / rate) : "");
+                TextRenderer.DrawText(g, x.Name, small, new Rectangle(11, y, 130, 17), Theme.Text, L);
+                TextRenderer.DrawText(g, t, small, new Rectangle(140, y, Width - 148, 17), Theme.Muted, R);
+                y += 18;
+            }
+        }
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { drag = true; moved = false; dragFrom = e.Location; } base.OnMouseDown(e); }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (drag)
+        {
+            if (!moved && (Math.Abs(e.X - dragFrom.X) > 3 || Math.Abs(e.Y - dragFrom.Y) > 3)) moved = true;
+            if (moved) Location = new Point(Left + e.X - dragFrom.X, Top + e.Y - dragFrom.Y);
+        }
+        base.OnMouseMove(e);
+    }
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        if (drag)
+        {
+            drag = false;
+            if (moved) { s.MeterX = Left; s.MeterY = Top; s.Save(); }
+            else
+            {   // clic sur un perso : ouvre ou ferme le detail par sort
+                foreach (KeyValuePair<int, string> kv in rowY) if (e.Y >= kv.Key && e.Y < kv.Key + 22) { expanded = expanded == kv.Value ? null : kv.Value; Rebuild(); break; }
+            }
+        }
+        base.OnMouseUp(e);
+    }
+}
+
+public class AdvancedForm : Form
+{
+    Settings s; WakfuFocusApp app;
+    ComboBox[] names = new ComboBox[6]; NiceButton[] kb = new NiceButton[6]; Shortcut[] keys = new Shortcut[6];
+    CheckBox cbChar, cbAuto, cbMeter, mXp, mHeal, mArmor, mTaken, mFoes, mSession, mKeep; NiceButton modeB; int mode; int cap = -1;
+    static readonly string[] Modes = { "Empilées en plein écran", "Côte à côte", "Une par écran" };
+    static string KeyText(Shortcut k) { return k == null ? "Aucune touche" : k.ToString(); }
+
+    public AdvancedForm(Settings cur, Icon icon, WakfuFocusApp owner)
+    {
+        s = cur; app = owner; mode = Math.Max(0, Math.Min(2, s.ArrangeMode));
+        Text = "WakfuFocus - Plus d'options"; Icon = icon;
+        FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(460, 848);
+        Font = new Font("Segoe UI", 9.5f); ShowInTaskbar = false;
+        List<Control> all = new List<Control>();
+
+        Label s1 = new Label(); s1.Text = "TOUCHE PAR PERSO"; s1.SetBounds(28, 24, 400, 18);
+        cbChar = new CheckBox(); cbChar.Text = "Activer les touches par perso"; cbChar.Checked = s.CharKeys; cbChar.SetBounds(28, 46, 404, 24);
+        Label i1 = new Label(); i1.Text = "Mets le nom exact du perso (celui du titre de sa fenêtre). Les héros d'une même fenêtre sont reconnus après un premier combat."; i1.SetBounds(28, 72, 404, 34); i1.ForeColor = Color.DimGray;
+        all.AddRange(new Control[] { s1, cbChar, i1 });
+        List<string> known = app.KnownChars();
+        for (int i = 0; i < 6; i++)
+        {
+            int y = 112 + i * 38;
+            ComboBox cb = new ComboBox(); cb.DropDownStyle = ComboBoxStyle.DropDown; cb.SetBounds(28, y + 4, 230, 26);
+            foreach (string k in known) cb.Items.Add(k);
+            cb.Text = s.CharName[i] ?? "";
+            keys[i] = s.CharKey[i] == null ? null : Shortcut.Parse(s.CharKey[i].Serialize());
+            NiceButton b = new NiceButton(); b.Text = KeyText(keys[i]); b.SetBounds(266, y, 166, 32);
+            int t = i; b.Click += delegate { StartCap(t); };
+            names[i] = cb; kb[i] = b; all.Add(cb); all.Add(b);
+        }
+        Label h1 = new Label(); h1.Text = "Clique sur la touche puis appuie sur la nouvelle (clavier ou bouton latéral). Échap = aucune."; h1.SetBounds(28, 342, 404, 34); h1.ForeColor = Color.DimGray;
+
+        Label s2 = new Label(); s2.Text = "RANGEMENT DES FENÊTRES"; s2.SetBounds(28, 400, 400, 18);
+        modeB = new NiceButton(); modeB.SetBounds(28, 424, 214, 36); modeB.Text = Modes[mode];
+        modeB.Click += delegate { mode = (mode + 1) % 3; modeB.Text = Modes[mode]; };
+        NiceButton now = new NiceButton(); now.Kind = 1; now.Text = "Ranger maintenant"; now.SetBounds(250, 424, 182, 36);
+        now.Click += delegate { s.ArrangeMode = mode; app.ArrangeWindows(); };
+        cbAuto = new CheckBox(); cbAuto.Text = "Ranger tout seul quand une fenêtre Wakfu s'ouvre"; cbAuto.Checked = s.ArrangeAuto; cbAuto.SetBounds(28, 468, 404, 24);
+        Label i2 = new Label(); i2.Text = "Empilées : toutes en plein écran au même endroit (idéal avec la bascule). Côte à côte : écran partagé. Une par écran : avec plusieurs écrans."; i2.SetBounds(28, 494, 404, 34); i2.ForeColor = Color.DimGray;
+
+        NiceButton ok = new NiceButton(); ok.Kind = 1; ok.Text = "Enregistrer"; ok.SetBounds(232, 798, 122, 38);
+        ok.Click += delegate { Apply(); Close(); };
+        NiceButton close = new NiceButton(); close.Text = "Fermer"; close.SetBounds(360, 798, 84, 38); close.Click += delegate { Close(); };
+        Label s3m = new Label(); s3m.Text = "COMPTEUR DE DÉGÂTS"; s3m.SetBounds(28, 558, 400, 18);
+        cbMeter = new CheckBox(); cbMeter.Text = "Afficher le compteur de dégâts par-dessus le jeu"; cbMeter.Checked = s.MeterOn; cbMeter.SetBounds(28, 580, 404, 24);
+        Func<string, bool, int, int, CheckBox> CB = (txt, val, x, y) => { CheckBox c = new CheckBox(); c.Text = txt; c.Checked = val; c.SetBounds(x, y, 200, 24); return c; };
+        mXp = CB("XP par heure", s.MXp, 28, 608); mHeal = CB("Soins donnés", s.MHeal, 236, 608);
+        mArmor = CB("Armure donnée", s.MArmor, 28, 632); mTaken = CB("Dégâts reçus", s.MTaken, 236, 632);
+        mFoes = CB("Ennemis", s.MFoes, 28, 656); mSession = CB("Total de la session", s.MSession, 236, 656);
+        mKeep = CB("Garder les totaux quand je ferme WakfuFocus", s.MKeep, 28, 680); mKeep.Width = 404;
+        NiceButton resetB = new NiceButton(); resetB.Text = "Remettre à zéro (dégâts et XP)"; resetB.SetBounds(28, 710, 260, 32); resetB.Click += delegate { app.ResetMeter(); };
+        Label i3 = new Label(); i3.Text = "Lit le journal de combat du jeu (client en français), juste même avec 2 clients. Sur le compteur : glisser = déplacer, clic sur un perso = détail par sort, clic droit = ces réglages."; i3.SetBounds(28, 746, 404, 40); i3.ForeColor = Color.DimGray;
+        NiceButton shareB = new NiceButton(); shareB.Text = "Partager le logiciel"; shareB.SetBounds(16, 798, 170, 38); shareB.Click += delegate { app.MakeShare(); };
+        all.AddRange(new Control[] { h1, s2, modeB, now, cbAuto, i2, s3m, cbMeter, mXp, mHeal, mArmor, mTaken, mFoes, mSession, mKeep, resetB, i3, shareB, ok, close });
+        Controls.AddRange(all.ToArray());
+        foreach (Control c in Controls) c.MouseDown += OnAnyMouseDown;
+        MouseDown += OnAnyMouseDown;
+        Theme.Apply(this, new Rectangle[] { new Rectangle(16, 12, 428, 372), new Rectangle(16, 390, 428, 150), new Rectangle(16, 546, 428, 244) });
+        Font small = new Font("Segoe UI", 8.25f), secF = new Font("Segoe UI", 8.25f, FontStyle.Bold);
+        foreach (Label l in new Label[] { s1, s2, s3m }) { l.ForeColor = Theme.Gold; l.Font = secF; }
+        Theme.Header(this, s1, ""); Theme.Header(this, s2, ""); Theme.Header(this, s3m, "");
+        Theme.Ico(this, cbChar, "", Theme.Accent); Theme.Ico(this, cbAuto, "", Theme.Accent); Theme.Ico(this, cbMeter, "", Color.FromArgb(255, 190, 90));
+        Theme.Ico(this, mXp, "", Theme.Gold); Theme.Ico(this, mHeal, "", Color.FromArgb(120, 230, 150)); Theme.Ico(this, mArmor, "", Color.FromArgb(240, 200, 110));
+        Theme.Ico(this, mTaken, "", Color.FromArgb(255, 125, 125)); Theme.Ico(this, mFoes, "", Theme.Accent); Theme.Ico(this, mSession, "", Theme.Accent); Theme.Ico(this, mKeep, "", Theme.Accent);
+        for (int i = 0; i < 6; i++) { Theme.Ico(this, names[i], "", Theme.Muted); kb[i].Glyph = ""; }
+        modeB.Glyph = "\uE8AB"; now.Glyph = "\uE80A"; resetB.Glyph = "\uE72C"; shareB.Glyph = "\uE72D"; ok.Glyph = "\uE74E"; close.Glyph = "\uE711";
+        foreach (Label l in new Label[] { i1, h1, i2, i3 }) l.Font = small;
+    }
+
+    void StartCap(int i) { EndCap(); cap = i; kb[i].Text = "Appuie…"; app.SetCapture(true); ActiveControl = null; Focus(); }
+    void EndCap() { if (cap < 0) return; int c = cap; cap = -1; kb[c].Text = KeyText(keys[c]); app.SetCapture(false); }
+    protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); EndCap(); }
+    protected override void OnFormClosing(FormClosingEventArgs e) { EndCap(); base.OnFormClosing(e); }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (cap >= 0)
+        {
+            Keys code = keyData & Keys.KeyCode;
+            if (code == Keys.ShiftKey || code == Keys.ControlKey || code == Keys.Menu || code == Keys.LWin || code == Keys.RWin) return true;
+            if (code == Keys.Escape) keys[cap] = null;
+            else { Shortcut sc = new Shortcut(); sc.KeyData = keyData; keys[cap] = sc; }
+            EndCap(); return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    void OnAnyMouseDown(object sender, MouseEventArgs e)
+    {
+        if (cap < 0) return;
+        if (e.Button == MouseButtons.XButton1 || e.Button == MouseButtons.XButton2)
+        {
+            Shortcut sc = new Shortcut(); sc.IsMouse = true; sc.MouseButton = e.Button == MouseButtons.XButton1 ? 1 : 2;
+            keys[cap] = sc; EndCap();
+        }
+    }
+
+    void Apply()
+    {
+        s.CharKeys = cbChar.Checked;
+        for (int i = 0; i < 6; i++) { s.CharName[i] = names[i].Text.Trim(); s.CharKey[i] = keys[i]; }
+        s.ArrangeMode = mode; s.ArrangeAuto = cbAuto.Checked; s.MeterOn = cbMeter.Checked; s.MXp = mXp.Checked; s.MHeal = mHeal.Checked; s.MArmor = mArmor.Checked; s.MTaken = mTaken.Checked; s.MFoes = mFoes.Checked; s.MSession = mSession.Checked; s.MKeep = mKeep.Checked;
+        s.Save(); app.AfterApply(); app.ApplyMeter();
+    }
+}
+
+// Carte de l'aide : icone, titre et lignes, dessinee a la main.
+public class HelpCard : Control
+{
+    public string Glyph, Title; public Color Tint; public string[] Lines;
+    Font tf, bf;
+    public HelpCard(string glyph, Color tint, string title, params string[] lines)
+    {
+        Glyph = glyph; Tint = tint; Title = title; Lines = lines;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        tf = new Font("Segoe UI Semibold", 11f); bf = new Font("Segoe UI", 9.5f);
+        Margin = new Padding(0, 0, 0, 12); BackColor = Theme.Bg;
+    }
+    const TextFormatFlags WF = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.Top;
+    int TextW { get { return Width - 64; } }
+    public void Fit(int w)
+    {
+        Width = w; int h = 50;
+        foreach (string l in Lines) h += TextRenderer.MeasureText(l, bf, new Size(TextW, 0), WF).Height + 6;
+        Height = h + 10;
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(Theme.Bg);
+        RectangleF r = new RectangleF(0.5f, 0.5f, Width - 2, Height - 2);
+        using (GraphicsPath p = NiceButton.Round(r, 16f))
+        {
+            using (LinearGradientBrush br = new LinearGradientBrush(new RectangleF(0, 0, Width, Height), Color.FromArgb(34, 31, 70), Color.FromArgb(22, 24, 48), 90f)) g.FillPath(br, p);
+            using (Pen pn = new Pen(Color.FromArgb(70, Tint))) g.DrawPath(pn, p);
+        }
+        using (Brush b = new SolidBrush(Tint)) g.FillRectangle(b, 0, 14, 4, 22);
+        using (Brush b = new SolidBrush(Color.FromArgb(45, Tint))) g.FillEllipse(b, 16, 10, 30, 30);
+        if (Theme.GlyphFont != null) TextRenderer.DrawText(g, Glyph, Theme.GlyphFont, new Rectangle(16, 10, 30, 30), Tint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, Title, tf, new Rectangle(54, 13, Width - 64, 24), Color.White, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        int y = 48;
+        foreach (string l in Lines)
+        {
+            int hh = TextRenderer.MeasureText(l, bf, new Size(TextW, 0), WF).Height;
+            using (Brush b = new SolidBrush(Tint)) g.FillEllipse(b, 40, y + 7, 5, 5);
+            TextRenderer.DrawText(g, l, bf, new Rectangle(54, y, TextW, hh), Theme.Muted, WF);
+            y += hh + 6;
+        }
+    }
+}
+
+public class SettingsForm : Form
+{
+    Settings s;
+    Shortcut pending;
+    Shortcut[] keys = new Shortcut[4];
+    Button[] keyBtns = new Button[4];
+    int cap = -1; bool changed = false;
+    TextBox keyBox;
+    Button changeBtn;
+    CheckBox cbDirect, cbOnly, cbStartup;
+    Label hint;
+    public bool WantCalib = false;
+    WakfuFocusApp app;
+    NiceButton detB, modeB; Label modeInfo;
+    PictureBox pbTour, pbPret;
+    const string HintText = "Clavier (avec Ctrl / Maj / Alt si tu veux) ou boutons latéraux de la souris.";
+
+    public SettingsForm(Settings current, Icon icon, WakfuFocusApp owner)
+    {
+        s = current; app = owner;
+        pending = Shortcut.Parse(s.Next.Serialize());
+        keys[1] = Shortcut.Parse(s.CalibKey.Serialize());
+        keys[2] = Shortcut.Parse(s.PretKey.Serialize());
+        keys[3] = Shortcut.Parse(s.DetectKey.Serialize());
+        Text = "WakfuFocus - Réglages";
+        Icon = icon;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false; MinimizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        ClientSize = new Size(440, 560); MinimizeBox = true; ShowInTaskbar = true;
+        Font = new Font("Segoe UI", 9.5f);
+        TopMost = true;
+
+        ClientSize = new Size(460, 780);
+        PictureBox logo = new PictureBox(); logo.SetBounds(20, 14, 40, 40); logo.SizeMode = PictureBoxSizeMode.Zoom; logo.Image = LogoFromIco();
+        Label title = new Label(); title.Text = "WakfuFocus"; title.SetBounds(66, 8, 300, 30);
+        Label sub = new Label(); sub.Text = "La bonne fen\u00eatre, au bon moment."; sub.SetBounds(69, 37, 360, 18); sub.ForeColor = Color.DimGray;
+
+        Label s1 = new Label(); s1.Text = "FEN\u00caTRE SUIVANTE"; s1.SetBounds(28, 78, 400, 18);
+        keyBox = new TextBox(); keyBox.ReadOnly = true; keyBox.SetBounds(28, 103, 250, 26); keyBox.Text = pending.ToString(); keyBox.TabStop = false;
+        changeBtn = new NiceButton(); changeBtn.Text = "Changer\u2026"; changeBtn.SetBounds(288, 99, 144, 34);
+        changeBtn.Click += delegate { StartCapture(0); };
+        hint = new Label(); hint.SetBounds(28, 138, 404, 34); hint.ForeColor = Color.DimGray; hint.Text = HintText;
+
+        Label s2 = new Label(); s2.Text = "D\u00c9TECTION AUTOMATIQUE DU TOUR"; s2.SetBounds(28, 196, 400, 18);
+        detB = new NiceButton(); detB.Led = true; detB.SetBounds(28, 222, 198, 40); detB.Click += delegate { app.ToggleDetect(); };
+        modeB = new NiceButton(); modeB.SetBounds(234, 222, 198, 40); modeB.Click += delegate { app.CycleMode(); };
+        modeInfo = new Label(); modeInfo.SetBounds(28, 268, 404, 34); modeInfo.ForeColor = Color.DimGray;
+        string[] names = { "", "Calibrer (pendant ton tour)", "\u00ab Pr\u00eat \u00bb (pendant le placement)", "D\u00e9tection ON / OFF" };
+        List<Control> all = new List<Control>(new Control[] { logo, title, sub, s1, keyBox, changeBtn, hint, s2, detB, modeB, modeInfo });
+        for (int i = 1; i <= 3; i++)
+        {
+            int y = 272 + i * 36;
+            Label l = new Label(); l.Text = names[i]; l.SetBounds(28, y + 6, 212, 22);
+            NiceButton b = new NiceButton(); b.Text = keys[i].ToString(); b.SetBounds(244, y, 188, 32);
+            int t = i;
+            b.Click += delegate { StartCapture(t); };
+            keyBtns[i] = b; all.Add(l); all.Add(b);
+        }
+        NiceButton calib = new NiceButton(); calib.Text = "Calibrer l'image"; calib.SetBounds(28, 422, 198, 36); calib.Click += delegate { app.StartCalibration(); };
+        NiceButton pretB = new NiceButton(); pretB.Text = "Enregistrer \u00ab Pr\u00eat \u00bb"; pretB.SetBounds(234, 422, 198, 36); pretB.Click += delegate { app.LearnPret(); };
+        Label li = new Label(); li.Text = "Images enregistr\u00e9es :  \u00ab mon tour \u00bb \u00e0 gauche,  \u00ab Pr\u00eat \u00bb \u00e0 droite"; li.SetBounds(28, 464, 404, 18); li.ForeColor = Color.DimGray;
+        pbTour = new PictureBox(); pbTour.SetBounds(28, 485, 198, 64); pbTour.SizeMode = PictureBoxSizeMode.Zoom; pbTour.BorderStyle = BorderStyle.FixedSingle;
+        pbPret = new PictureBox(); pbPret.SetBounds(234, 485, 198, 64); pbPret.SizeMode = PictureBoxSizeMode.Zoom; pbPret.BorderStyle = BorderStyle.FixedSingle;
+
+        Label s3 = new Label(); s3.Text = "OPTIONS"; s3.SetBounds(28, 576, 400, 18);
+        cbDirect = new CheckBox(); cbDirect.Text = "Ctrl+F1 \u00e0 F6 : aller directement \u00e0 la fen\u00eatre 1 \u00e0 6"; cbDirect.Checked = s.DirectKeys; cbDirect.SetBounds(28, 598, 404, 24);
+        cbOnly = new CheckBox(); cbOnly.Text = "Raccourcis actifs seulement quand Wakfu est au premier plan"; cbOnly.Checked = s.OnlyInWakfu; cbOnly.SetBounds(28, 622, 404, 24);
+        cbStartup = new CheckBox(); cbStartup.Text = "Lancer WakfuFocus au d\u00e9marrage de Windows"; cbStartup.Checked = Settings.GetStartup(); cbStartup.SetBounds(28, 646, 404, 24);
+
+        NiceButton advB = new NiceButton(); advB.Text = "Plus d'options : touches par perso, rangement\u2026"; advB.SetBounds(28, 676, 404, 34); advB.Click += delegate { app.OpenAdvanced(); };
+        NiceButton helpB = new NiceButton(); helpB.Kind = 2; helpB.Text = "?  Aide"; helpB.SetBounds(16, 732, 92, 38); helpB.Click += delegate { ShowHelp(); };
+       
+        NiceButton ok = new NiceButton(); ok.Kind = 1; ok.Text = "Enregistrer"; ok.SetBounds(220, 732, 122, 38); ok.Click += delegate { Apply(); app.AfterApply(); };
+        NiceButton cancel = new NiceButton(); cancel.Text = "R\u00e9duire"; cancel.SetBounds(348, 732, 96, 38); cancel.Click += delegate { WindowState = FormWindowState.Minimized; };
+        all.AddRange(new Control[] { calib, pretB, li, pbTour, pbPret, s3, cbDirect, cbOnly, cbStartup, advB, helpB, ok, cancel });
+        Controls.AddRange(all.ToArray());
+        AcceptButton = ok; CancelButton = cancel;
+
+        foreach (Control c in Controls) c.MouseDown += OnAnyMouseDown;
+        MouseDown += OnAnyMouseDown;
+        Theme.Apply(this, new Rectangle[] { new Rectangle(16, 68, 428, 112), new Rectangle(16, 186, 428, 374), new Rectangle(16, 566, 428, 156) });
+        Font small = new Font("Segoe UI", 8.25f), secF = new Font("Segoe UI", 8.25f, FontStyle.Bold);
+        foreach (Label sl in new Label[] { s1, s2, s3 }) { sl.ForeColor = Theme.Gold; sl.Font = secF; }
+        Theme.Header(this, s1, ""); Theme.Header(this, s2, ""); Theme.Header(this, s3, "");
+        List<Control> cl = new List<Control>(); foreach (Control c in Controls) cl.Add(c);
+        string[] lg = { "", "", "", "" };
+        foreach (Control c in cl) for (int i = 1; i <= 3; i++) if (c is Label && c.Text == names[i]) Theme.Ico(this, c, lg[i], Theme.Accent);
+        Theme.Ico(this, cbDirect, "", Theme.Accent); Theme.Ico(this, cbOnly, "", Theme.Accent); Theme.Ico(this, cbStartup, "", Theme.Accent);
+        for (int i = 1; i <= 3; i++) keyBtns[i].Text = keyBtns[i].Text;
+        ((NiceButton)changeBtn).Glyph = "\uE765"; modeB.Glyph = "\uE8AB"; calib.Glyph = "\uE7A8"; pretB.Glyph = "\uE73E"; advB.Glyph = "\uE713"; helpB.Glyph = "\uE897"; helpB.Text = "Aide"; ok.Glyph = "\uE74E"; cancel.Glyph = "\uE921";
+        title.Font = new Font("Segoe UI Semibold", 15f); sub.Font = small; hint.Font = small; modeInfo.Font = small; li.Font = small;
+        TopMost = false;
+        RefreshState();
+    }
+
+    // Les images de l'icone sont en PNG : on lit directement la plus grande.
+    static Image LogoFromIco()
+    {
+        try
+        {
+            byte[] b;
+            using (Stream st = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
+            using (MemoryStream ms = new MemoryStream()) { st.CopyTo(ms); b = ms.ToArray(); }
+            int n = BitConverter.ToUInt16(b, 4), best = -1, bw = 0;
+            for (int i = 0; i < n; i++) { int w = b[6 + 16 * i]; if (w == 0) w = 256; if (w > bw) { bw = w; best = i; } }
+            int size = BitConverter.ToInt32(b, 6 + 16 * best + 8), off = BitConverter.ToInt32(b, 6 + 16 * best + 12);
+            using (MemoryStream ps = new MemoryStream(b, off, size)) using (Image im = Image.FromStream(ps)) return new Bitmap(im);
+        }
+        catch { return null; }
+    }
+
+    const string HelpText =
+        "À QUOI ÇA SERT\nWakfuFocus met au premier plan la fenêtre Wakfu du perso qui doit jouer. Il ne joue jamais à ta place : il change seulement de fenêtre.\n\n" +
+        "DÉTECTION DU TOUR : 3 MODES (bouton « Mode »)\n•  Titre de fenêtre : aucun réglage. Quand un perso commence son tour, sa fenêtre prend son nom : le logiciel bascule dessus.\n•  Image : compare l'image du bouton « Fin du tour ». À calibrer une fois.\n•  Titre + image : les deux ensemble (utile si une fenêtre n'a qu'un seul perso en combat).\n\n" +
+        "PLUS D'OPTIONS (bouton en bas des options)\n•  Touche par perso : une touche ou un bouton de souris qui ouvre directement la fenêtre d'un perso choisi.\n•  Rangement des fenêtres : empilées en plein écran, côte à côte, ou une par écran. Bouton « Ranger maintenant » ou rangement automatique.\nTout est désactivé par défaut.\n\n" +
+        "MODE MANUEL\n•  Touche « fenêtre suivante » : passe à la fenêtre Wakfu suivante. Clique sur Changer… pour choisir une touche du clavier ou un bouton latéral de la souris.\n•  Ctrl+F1 à F6 : va directement à la fenêtre 1 à 6.\n\n" +
+        "MODE AUTOMATIQUE (détection du tour)\n1.  Calibrer : pendant TON tour, clique sur Calibrer, puis entoure à la souris le bouton jaune « Fin du tour » sur l'image. Une zone petite est plus fiable.\n2.  Enregistrer « Prêt » : à faire pendant le placement, quand le bouton « Prêt » est affiché. Ça empêche le logiciel de sauter d'une fenêtre à l'autre avant le combat.\n3.  Détection ON / OFF : active ou coupe le mode automatique. Sur OFF, tu restes en manuel.\nLe calibrage est gardé même après avoir quitté le logiciel.\n\n" +
+        "LES TROIS TOUCHES\nChaque action a son raccourci clavier. Pour le changer : clique sur la touche (ex. Ctrl + Alt + C), puis appuie sur la nouvelle. Échap annule. Clique ensuite sur Enregistrer.\n\n" +
+        "LES CASES\n•  Raccourcis actifs seulement quand Wakfu est au premier plan : décoche-la pour que les touches marchent partout.\n•  Lancer au démarrage de Windows : le logiciel se lance tout seul.\n\n" +
+        "LA FENÊTRE\n•  Réduire : range la fenêtre dans la barre des tâches.\n•  La croix : cache la fenêtre. Le logiciel continue de tourner près de l'horloge : double-clic sur son icône pour rouvrir, clic droit puis Quitter pour l'arrêter.";
+
+    static void LoadPic(PictureBox pb, string name)
+    {
+        try
+        {
+            string p = Path.Combine(Settings.Dir, name);
+            if (!File.Exists(p)) p = Path.Combine(Settings.ExeDir, "WakfuFocus-" + name);
+            Image old = pb.Image; pb.Image = null; if (old != null) old.Dispose();
+            if (File.Exists(p)) { using (FileStream fs = File.OpenRead(p)) using (Image im = Image.FromStream(fs)) pb.Image = new Bitmap(im); }
+        }
+        catch { }
+    }
+
+    void ShowHelp() { using (Form h = BuildHelp(Icon, Font)) h.ShowDialog(this); }
+    public static Form BuildHelp(Icon ic, Font fnt)
+    {
+        {
+            Form h = new Form();
+            h.Text = "WakfuFocus - Aide"; h.Icon = ic; h.FormBorderStyle = FormBorderStyle.FixedDialog; h.MaximizeBox = false; h.MinimizeBox = false;
+            h.StartPosition = FormStartPosition.CenterParent; h.ClientSize = new Size(620, 780); h.Font = fnt;
+            PictureBox lg = new PictureBox(); lg.SetBounds(22, 16, 44, 44); lg.SizeMode = PictureBoxSizeMode.Zoom; lg.Image = LogoFromIco();
+            Label tt = new Label(); tt.Text = "Guide de WakfuFocus"; tt.SetBounds(76, 14, 500, 30); tt.Font = new Font("Segoe UI Semibold", 16f);
+            Label st = new Label(); st.Text = "Tout ce qu'il faut savoir en 2 minutes."; st.SetBounds(78, 44, 500, 20); st.ForeColor = Color.DimGray;
+            NiceButton ok = new NiceButton(); ok.Kind = 1; ok.Glyph = ""; ok.Text = "Compris"; ok.SetBounds(484, 730, 120, 38); ok.DialogResult = DialogResult.OK;
+            h.Controls.AddRange(new Control[] { lg, tt, st, ok }); h.AcceptButton = ok; h.CancelButton = ok;
+            Theme.Apply(h);
+            st.ForeColor = Theme.Muted;
+            FlowLayoutPanel fl = new FlowLayoutPanel(); fl.SetBounds(16, 76, 594, 644); fl.FlowDirection = FlowDirection.TopDown; fl.WrapContents = false; fl.AutoScroll = true; fl.BackColor = Theme.Bg;
+            Color cy = Theme.Accent, pk = Theme.Gold, gr = Color.FromArgb(120, 230, 150), or = Color.FromArgb(255, 190, 90), vi = Color.FromArgb(190, 165, 255);
+            HelpCard[] cards = {
+                new HelpCard("", cy, "À quoi ça sert",
+                    "WakfuFocus met au premier plan la fenêtre Wakfu du perso qui doit jouer.",
+                    "Il ne joue jamais à ta place : il n'envoie aucun clic ni aucune touche au jeu, il change seulement la fenêtre active, comme Alt+Tab."),
+                new HelpCard("", pk, "La bascule automatique",
+                    "Détection ON / OFF : active ou coupe la bascule. Elle a aussi sa propre touche.",
+                    "Mode « titre de fenêtre » (conseillé) : aucun réglage. Quand un perso commence son tour, sa fenêtre prend son nom et WakfuFocus bascule dessus.",
+                    "Mode « image » : compare le bouton « Fin du tour ». À calibrer une fois.",
+                    "Mode « titre + image » : les deux ensemble, l'image sert de secours."),
+                new HelpCard("", cy, "Changer de fenêtre à la main",
+                    "Ta touche « fenêtre suivante » passe d'une fenêtre Wakfu à l'autre. Clique sur Changer… pour choisir une touche ou un bouton latéral de souris.",
+                    "Ctrl+F1 à F6 : va directement à la fenêtre 1 à 6."),
+                new HelpCard("", pk, "Calibrer l'image (mode image seulement)",
+                    "Pendant TON tour : clique sur « Calibrer l'image » et entoure le bouton jaune « Fin du tour ». Une petite zone est plus fiable.",
+                    "Pendant le placement, quand le bouton « Prêt » est affiché : clique sur « Enregistrer « Prêt » ». Le logiciel ne sautera plus d'une fenêtre à l'autre avant le combat.",
+                    "Le calibrage est gardé après fermeture."),
+                new HelpCard("", or, "Le compteur de dégâts",
+                    "Une petite fenêtre par-dessus le jeu. Elle lit le journal de combat du jeu (client en français) et compte juste même avec deux clients ouverts.",
+                    "Glisser = déplacer  ·  clic sur un perso = détail par sort  ·  clic droit = réglages.",
+                    "Couleurs : orange = dégâts, violet = part des invocations, vert = soins, jaune = armure, rouge = dégâts reçus, doré = XP par heure.",
+                    "Le jeu n'écrit pas qui frappe : l'auteur est déduit (dernier sort lancé, poisons, invocations). C'est très fiable pour les sorts directs, approximatif pour certains effets."),
+                new HelpCard("", vi, "Plus d'options",
+                    "Touche par perso : une touche qui ouvre directement la fenêtre d'un perso choisi (jusqu'à 6).",
+                    "Rangement des fenêtres : empilées en plein écran, côte à côte, ou une par écran.",
+                    "Partager le logiciel : crée WakfuFocus-partage.zip sur ton Bureau, à envoyer à un ami.",
+                    "Tout est désactivé par défaut."),
+                new HelpCard("", gr, "Les cases à cocher",
+                    "Raccourcis actifs seulement quand Wakfu est au premier plan : décoche-la pour que tes touches marchent partout.",
+                    "Lancer au démarrage de Windows : le logiciel démarre tout seul."),
+                new HelpCard("", cy, "La fenêtre",
+                    "Réduire : la range dans la barre des tâches.",
+                    "La croix : la cache. WakfuFocus continue près de l'horloge : double-clic sur son icône pour rouvrir, clic droit puis Quitter pour l'arrêter.")
+            };
+            foreach (HelpCard c in cards) { c.Fit(fl.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 4); fl.Controls.Add(c); }
+            h.Controls.Add(fl);
+            h.Shown += delegate { fl.Focus(); };
+            return h;
+        }
+    }
+
+    public void RefreshState()
+    {
+        int m = Math.Max(0, Math.Min(2, s.DetectMode));
+        bool need = m == 1 && s.Calibs.Count == 0;
+        bool on = s.ScreenDetect && !need;
+        detB.Text = need ? "Détection : à calibrer" : (on ? "Détection : ON" : "Détection : OFF");
+        detB.On = on; detB.Invalidate();
+        string[] mn = { "Mode : titre de fenêtre", "Mode : image", "Mode : titre + image" };
+        string[] md = { "Sans réglage : bascule quand le titre d'une fenêtre Wakfu passe au nom d'un autre perso.", "Compare l'image du bouton « Fin du tour ». À calibrer une fois, pendant ton tour.", "Les deux ensemble : le titre d'abord, l'image calibrée en secours." };
+        modeB.Text = mn[m]; modeInfo.Text = md[m];
+LoadPic(pbTour, "tour.png"); LoadPic(pbPret, "pret.png");
+    }
+
+    // La croix cache la fenetre (le logiciel continue pres de l'horloge).
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
+        base.OnFormClosing(e);
+    }
+
+    protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (cap >= 0) EndCapture(); }
+    protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible && cap >= 0) EndCapture(); }
+
+    void StartCapture(int target)
+    {
+        EndCapture();
+        cap = target; app.SetCapture(true);
+        if (target == 0) { keyBox.Text = "Appuie sur une touche ou un bouton de souris…"; changeBtn.Enabled = false; }
+        else keyBtns[target].Text = "Appuie…";
+        hint.Text = "Échap pour annuler.";
+        ActiveControl = null;
+        Focus();
+    }
+
+    void EndCapture()
+    {
+        cap = -1; app.SetCapture(false);
+        keyBox.Text = pending.ToString();
+        for (int i = 1; i <= 3; i++) keyBtns[i].Text = keys[i].ToString();
+        hint.Text = HintText;
+        changeBtn.Enabled = true;
+        if (changed) { changed = false; Apply(); app.AfterApply(); string[] k = { pending.Serialize(), keys[1].Serialize(), keys[2].Serialize(), keys[3].Serialize() }; for (int i = 0; i < 4; i++) for (int j = i + 1; j < 4; j++) if (k[i] == k[j]) hint.Text = "Attention : la même touche sert à deux actions, une seule marchera. Choisis-en une autre."; }
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (cap >= 0)
+        {
+            Keys code = keyData & Keys.KeyCode;
+            if (code == Keys.ShiftKey || code == Keys.ControlKey || code == Keys.Menu || code == Keys.LWin || code == Keys.RWin)
+                return true;
+            if (code != Keys.Escape)
+            {
+                Shortcut sc = new Shortcut(); sc.KeyData = keyData;
+                if (cap == 0) pending = sc; else keys[cap] = sc; changed = true;
+            }
+            EndCapture();
+            return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    void OnAnyMouseDown(object sender, MouseEventArgs e)
+    {
+        if (cap < 0) return;
+        if (e.Button == MouseButtons.XButton1 || e.Button == MouseButtons.XButton2)
+        {
+            Shortcut sc = new Shortcut(); sc.IsMouse = true; sc.MouseButton = e.Button == MouseButtons.XButton1 ? 1 : 2; changed = true; if (cap > 0) { keys[cap] = sc; EndCapture(); return; }
+            pending = sc;
+            EndCapture();
+        }
+    }
+
+    void Apply()
+    {
+        s.Next = pending;
+        s.CalibKey = keys[1]; s.PretKey = keys[2]; s.DetectKey = keys[3];
+        s.DirectKeys = cbDirect.Checked;
+        s.OnlyInWakfu = cbOnly.Checked;
+        s.Save();
+        Settings.SetStartup(cbStartup.Checked);
+    }
+}
+
+// Fenetre de calibrage : on entoure a la souris la zone qui n'existe que pendant son tour.
+public class CalibForm : Form
+{
+    Bitmap shot;
+    Bitmap view;
+    float scale;
+    const int Top0 = 58;
+    Point a, b;
+    bool dragging, has;
+    Button ok;
+    public Rectangle Zone;
+
+    public CalibForm(Bitmap capture, string title, Icon icon)
+    {
+        shot = capture;
+        Text = "WakfuFocus - Calibrage de la détection du tour (" + title + ")";
+        Icon = icon;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false; MinimizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        TopMost = true;
+        DoubleBuffered = true;
+        Font = new Font("Segoe UI", 9.5f);
+        Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+        scale = Math.Min(1f, Math.Min((wa.Width - 80) / (float)shot.Width, (wa.Height - 190) / (float)shot.Height));
+        int w = (int)(shot.Width * scale), h = (int)(shot.Height * scale);
+        ClientSize = new Size(Math.Max(w, 640), h + Top0 + 50); view = new Bitmap(Math.Max(1, w), Math.Max(1, h), PixelFormat.Format32bppPArgb); using (Graphics vg = Graphics.FromImage(view)) { vg.InterpolationMode = InterpolationMode.HighQualityBilinear; vg.DrawImage(shot, 0, 0, view.Width, view.Height); }
+
+        Label l = new Label();
+        l.SetBounds(10, 6, ClientSize.Width - 20, 48);
+        l.Text = "Cette image doit avoir été prise PENDANT TON TOUR. Entoure à la souris un élément visible seulement pendant ton tour"
+               + " (ex. le bouton de fin de tour allumé). Zone petite et précise = détection fiable.";
+        ok = new Button(); ok.Text = "Valider"; ok.Enabled = false; ok.SetBounds(ClientSize.Width - 230, h + Top0 + 10, 104, 32); ok.DialogResult = DialogResult.OK;
+        Button cancel = new Button(); cancel.Text = "Annuler"; cancel.SetBounds(ClientSize.Width - 116, h + Top0 + 10, 104, 32); cancel.DialogResult = DialogResult.Cancel;
+        Controls.AddRange(new Control[] { l, ok, cancel });
+        AcceptButton = ok; CancelButton = cancel;
+        Cursor = Cursors.Cross;
+        Theme.Apply(this);
+        BackgroundImage = null;
+    }
+
+    Rectangle Sel()
+    {
+        return Rectangle.FromLTRB(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X), Math.Max(a.Y, b.Y));
+    }
+
+    Point Clamp(Point p)
+    {
+        int w = (int)(shot.Width * scale), h = (int)(shot.Height * scale);
+        return new Point(Math.Max(0, Math.Min(w - 1, p.X)), Math.Max(Top0, Math.Min(Top0 + h - 1, p.Y)));
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left || e.Y < Top0 || e.Y >= Top0 + (int)(shot.Height * scale)) return;
+        a = b = Clamp(e.Location); dragging = true; has = true; Invalidate();
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if (dragging) { Rectangle o = Sel(); b = Clamp(e.Location); Rectangle n = Rectangle.Union(o, Sel()); n.Inflate(4, 4); Invalidate(n); }
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        if (!dragging) return;
+        dragging = false; b = Clamp(e.Location);
+        Rectangle s = Sel();
+        Zone = new Rectangle((int)(s.X / scale), (int)((s.Y - Top0) / scale), (int)(s.Width / scale), (int)(s.Height / scale));
+        Zone.Intersect(new Rectangle(0, 0, shot.Width, shot.Height));
+        ok.Enabled = Zone.Width >= 6 && Zone.Height >= 6;
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.InterpolationMode = InterpolationMode.HighQualityBilinear;
+        e.Graphics.CompositingMode = CompositingMode.SourceCopy; e.Graphics.DrawImageUnscaled(view, 0, Top0); e.Graphics.CompositingMode = CompositingMode.SourceOver;
+        if (has)
+        {
+            Rectangle s = Sel();
+            
+            using (Pen p = new Pen(Color.Orange, 2)) e.Graphics.DrawRectangle(p, s);
+        }
+    }
+}
+
+public class WakfuFocusApp : Form
+{
+    [DllImport("user32.dll")] static extern bool RegisterShellHookWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool DeregisterShellHookWindow(IntPtr hWnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string lpString);
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hWnd, StringBuilder sb, int maxCount);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
+    delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    // hook souris bas niveau (boutons lateraux)
+    delegate IntPtr LowLevelProc(int nCode, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int idHook, LowLevelProc fn, IntPtr hMod, uint threadId);
+    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hhk);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+    [StructLayout(LayoutKind.Sequential)] struct MSLLHOOKSTRUCT { public int x, y; public uint mouseData, flags, time; public IntPtr extra; }
+
+    const int WM_HOTKEY = 0x0312, HSHELL_FLASH = 0x8006, WH_MOUSE_LL = 14;
+    const int WM_XBUTTONDOWN = 0x020B, WM_XBUTTONUP = 0x020C;
+    const uint MOD_ALT = 0x1, MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_NOREPEAT = 0x4000;
+    const int ID_TOGGLE = 100, ID_NEXT = 101, ID_CALIB = 102, ID_PRET = 103, ID_DETECT = 104, ID_IDX_BASE = 110;
+
+    Settings settings;
+    uint shellMsg;
+    bool hotkeysOn = false, paused = false;
+    NotifyIcon tray;
+    ToolStripMenuItem toggleItem;
+    ToolStripMenuItem detectItem;
+    SettingsForm settingsForm;
+    IntPtr lastWakfu = IntPtr.Zero;
+    Thread detectThread;
+    volatile bool running = true;
+    DateTime lastSwitch = DateTime.MinValue;
+    System.Windows.Forms.Timer timer;
+    Icon appIcon;
+    IntPtr mouseHook = IntPtr.Zero;
+    LowLevelProc mouseProc; // garde une reference (sinon le GC le supprime)
+
+    public WakfuFocusApp()
+    {
+        settings = Settings.Load(); if (settings.Calibs.Count == 0) settings.LoadPreset(); if (settings.DetectMode < 0) settings.DetectMode = settings.Calibs.Count > 0 ? 2 : 0;
+        ShowInTaskbar = false;
+        FormBorderStyle = FormBorderStyle.FixedToolWindow;
+        Opacity = 0;
+
+        try { using (Stream st = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico")) appIcon = new Icon(st, 32, 32); } catch { } if (appIcon == null) { try { appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { } }
+        if (appIcon == null) appIcon = SystemIcons.Application;
+
+        tray = new NotifyIcon();
+        tray.Icon = appIcon;
+        tray.Visible = true;
+        ContextMenuStrip menu = new ContextMenuStrip();
+        menu.Items.Add(new ToolStripMenuItem("Réglages…", null, delegate { OpenSettings(); }));
+        toggleItem = new ToolStripMenuItem("", null, delegate { ToggleAuto(); });
+        menu.Items.Add(toggleItem);
+        detectItem = new ToolStripMenuItem("", null, delegate { ToggleDetect(); });
+        menu.Items.Add(detectItem);
+        menu.Items.Add(new ToolStripMenuItem("Calibrer la détection du tour… ", null, delegate { StartCalibration(); }));
+        menu.Items.Add(new ToolStripMenuItem("Enregistrer l'état « Prêt » (placement) ", null, delegate { LearnPret(); }));
+        menu.Items.Add(new ToolStripMenuItem("Afficher / masquer le compteur de d\u00e9g\u00e2ts", null, delegate { SetMeter(!settings.MeterOn); }));
+        menu.Items.Add(new ToolStripMenuItem("Ranger les fen\u00eatres Wakfu", null, delegate { ArrangeWindows(); }));
+        menu.Items.Add(new ToolStripMenuItem("Plus d'options\u2026", null, delegate { OpenAdvanced(); }));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(new ToolStripMenuItem("Quitter", null, delegate { Quit(); }));
+        Theme.Menu(menu); tray.ContextMenuStrip = menu;
+        tray.DoubleClick += delegate { OpenSettings(); };
+        UpdateTray();
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        shellMsg = RegisterWindowMessage("SHELLHOOK");
+        RegisterShellHookWindow(Handle);
+        RegisterHotKey(Handle, ID_TOGGLE, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.F);
+        
+        detectThread = new Thread(DetectLoop);
+        detectThread.IsBackground = true;
+        detectThread.Start();
+
+        Thread ht = new Thread(HookThread); ht.IsBackground = true; ht.Start();
+
+
+        timer = new System.Windows.Forms.Timer();
+        timer.Interval = 200;
+        timer.Tick += delegate { UpdateHotkeys(); };
+        timer.Start();
+        // Lance par Windows au demarrage : reste discret pres de l'horloge jusqu'a ce que Wakfu s'ouvre.
+        bool startup = Array.IndexOf(Environment.GetCommandLineArgs(), "--startup") >= 0;
+        if (Settings.GetStartup()) Settings.SetStartup(true);
+        if (!startup) BeginInvoke(new MethodInvoker(OpenSettings));
+        BeginInvoke(new MethodInvoker(ApplyMeter));
+
+        tray.ShowBalloonTip(4000, "WakfuFocus",
+            "Actif. " + settings.Next + " = fenêtre suivante. Double-clic sur l'icône pour les réglages.",
+            ToolTipIcon.Info);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_HOTKEY)
+        {
+            int id = m.WParam.ToInt32();
+            if (id == ID_TOGGLE) ToggleAuto();
+            else if (id == ID_CALIB) StartCalibration(); else if (id == ID_PRET) LearnPret(); else if (id == ID_DETECT) ToggleDetect();
+            else if (id == ID_NEXT) FocusNext();
+            else if (id > ID_IDX_BASE && id <= ID_IDX_BASE + 6) FocusIndex(id - ID_IDX_BASE);
+            else if (id >= ID_CHAR_BASE && id < ID_CHAR_BASE + 6) FocusChar(id - ID_CHAR_BASE);
+        }
+        else if (shellMsg != 0 && m.Msg == (int)shellMsg)
+        {
+            if (settings.AutoFocus && !paused && (m.WParam.ToInt64() & 0xFFFF) == HSHELL_FLASH)
+            {
+                IntPtr h = m.LParam;
+                if (IsWakfu(h) && h != GetForegroundWindow())
+                    ActivateWindow(h);
+            }
+        }
+        base.WndProc(ref m);
+    }
+
+    bool ShortcutsShouldBeActive()
+    {
+        if (paused) return false;
+        return !settings.OnlyInWakfu || IsWakfu(GetForegroundWindow());
+    }
+
+    // ---- Touches par perso et rangement des fenetres (options, desactivees par defaut)
+    const int ID_CHAR_BASE = 120;
+    Dictionary<string, IntPtr> charWin = new Dictionary<string, IntPtr>();
+    List<IntPtr> knownWins = new List<IntPtr>();
+    DateTime arrangeAt = DateTime.MaxValue;
+    AdvancedForm advForm;
+    [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
+
+    static string CharOf(IntPtr h)
+    {
+        string t = GetTitle(h); int i = t.LastIndexOf(" - WAKFU", StringComparison.Ordinal);
+        return i > 0 ? t.Substring(0, i).Trim() : t.Trim();
+    }
+
+    // Retient quelle fenetre a deja affiche quel perso (un perso reste toujours dans la meme fenetre).
+    void TrackWindows()
+    {
+        List<IntPtr> wins = GetWakfuWindows();
+        foreach (IntPtr h in wins)
+        {
+            string n = CharOf(h); if (n.Length > 0) lock (charWin) charWin[n] = h;
+            if (!knownWins.Contains(h)) { knownWins.Add(h); if (settings.ArrangeAuto) arrangeAt = DateTime.UtcNow.AddSeconds(4); }
+        }
+        knownWins.RemoveAll(delegate (IntPtr x) { return !wins.Contains(x); });
+        // Le compteur n'apparait que quand Wakfu est ouvert.
+        if (settings.MeterOn && meterForm != null && !meterForm.IsDisposed) { bool any = wins.Count > 0; if (any && !meterForm.Visible) meterForm.Show(); else if (!any && meterForm.Visible) meterForm.Hide(); }
+        if (DateTime.UtcNow >= arrangeAt) { arrangeAt = DateTime.MaxValue; ArrangeWindows(); }
+    }
+
+    public List<string> KnownChars()
+    {
+        List<string> r = new List<string>();
+        foreach (IntPtr h in GetWakfuWindows()) { string n = CharOf(h); if (n.Length > 0 && !r.Contains(n)) r.Add(n); }
+        foreach (KeyValuePair<string, IntPtr> kv in charWin) if (!r.Contains(kv.Key) && IsWakfu(kv.Value)) r.Add(kv.Key);
+        return r;
+    }
+
+    void FocusChar(int i)
+    {
+        string nm = settings.CharName[i];
+        if (string.IsNullOrEmpty(nm)) return;
+        IntPtr target = IntPtr.Zero;
+        foreach (IntPtr h in GetWakfuWindows()) if (string.Equals(CharOf(h), nm, StringComparison.CurrentCultureIgnoreCase)) target = h;
+        if (target == IntPtr.Zero)
+            foreach (KeyValuePair<string, IntPtr> kv in charWin)
+                if (string.Equals(kv.Key, nm, StringComparison.CurrentCultureIgnoreCase) && IsWakfu(kv.Value)) target = kv.Value;
+        if (target != IntPtr.Zero) ActivateWindow(target);
+        else tray.ShowBalloonTip(2000, "WakfuFocus", "Fenêtre de « " + nm + " » pas encore trouvée.", ToolTipIcon.Info);
+    }
+
+    public void ArrangeWindows()
+    {
+        List<IntPtr> wins = GetWakfuWindows();
+        if (wins.Count == 0) return;
+        wins.Sort(delegate (IntPtr a, IntPtr b) { return a.ToInt64().CompareTo(b.ToInt64()); });
+        Screen[] scr = Screen.AllScreens;
+        Screen main = Screen.FromHandle(wins[0]);
+        for (int i = 0; i < wins.Count; i++)
+        {
+            IntPtr h = wins[i]; Rectangle r; bool max = false;
+            if (settings.ArrangeMode == 2) { r = scr[i % scr.Length].WorkingArea; max = true; }
+            else if (settings.ArrangeMode == 1)
+            {
+                Rectangle wa = main.WorkingArea; int n = wins.Count;
+                int cols = n <= 2 ? n : 2, rows = (n + cols - 1) / cols, cw = wa.Width / cols, ch = wa.Height / rows;
+                r = new Rectangle(wa.X + (i % cols) * cw, wa.Y + (i / cols) * ch, cw, ch);
+            }
+            else { r = main.WorkingArea; max = true; }
+            try { ShowWindow(h, 9); MoveWindow(h, r.X, r.Y, r.Width, r.Height, true); if (max) ShowWindow(h, 3); } catch { }
+        }
+    }
+
+    // ---- Compteur de degats (option, desactive par defaut)
+    Meter meter = new Meter(); MeterForm meterForm; Thread meterThread;
+    public bool IsOwnChar(string n) { try { lock (charWin) return charWin.ContainsKey(n); } catch { return false; } }
+    public void SetMeter(bool on) { settings.MeterOn = on; settings.Save(); ApplyMeter(); }
+    bool meterLoaded;
+    public void ResetMeter() { meter.ResetSession(); }
+    public void ApplyMeter()
+    {
+        meter.Persist = settings.MKeep; meter.IsAlly = IsOwnChar;
+        if (!meterLoaded) { meterLoaded = true; if (settings.MKeep) meter.Load(); }
+        if (settings.MeterOn)
+        {
+            if (!meter.Run) { meter.Run = true; meterThread = new Thread(meter.TailLoop); meterThread.IsBackground = true; meterThread.Start(); }
+            if (meterForm == null || meterForm.IsDisposed) meterForm = new MeterForm(meter, settings, this);
+            meterForm.Show();
+        }
+        else
+        {
+            meter.Run = false;
+            if (meterForm != null && !meterForm.IsDisposed) meterForm.Hide();
+        }
+    }
+
+    public void OpenAdvanced()
+    {
+        if (advForm == null || advForm.IsDisposed) advForm = new AdvancedForm(settings, appIcon, this);
+        advForm.Show(); advForm.Activate();
+    }
+
+    void UpdateHotkeys()
+    {
+        try { TrackWindows(); } catch { }
+        IntPtr fgw = GetForegroundWindow();
+        if (IsWakfu(fgw)) lastWakfu = fgw;
+        bool want = ShortcutsShouldBeActive();
+        if (want && !hotkeysOn) { RegisterGameHotkeys(); hotkeysOn = true; }
+        else if (!want && hotkeysOn) { UnregisterGameHotkeys(); hotkeysOn = false; }
+    }
+
+    void RegKey(int id, Shortcut sc)
+    {
+        if (sc.IsMouse) return;
+        Keys kd = sc.KeyData; uint mods = MOD_NOREPEAT;
+        if ((kd & Keys.Control) != 0) mods |= MOD_CONTROL;
+        if ((kd & Keys.Shift) != 0) mods |= MOD_SHIFT;
+        if ((kd & Keys.Alt) != 0) mods |= MOD_ALT;
+        RegisterHotKey(Handle, id, mods, (uint)(kd & Keys.KeyCode));
+    }
+
+    void RegisterGameHotkeys()
+    {
+        RegKey(ID_CALIB, settings.CalibKey); RegKey(ID_PRET, settings.PretKey); RegKey(ID_DETECT, settings.DetectKey);
+        RegisterGameHotkeys2();
+    }
+
+    void RegisterGameHotkeys2()
+    {
+        if (!settings.Next.IsMouse)
+        {
+            Keys kd = settings.Next.KeyData;
+            uint mods = MOD_NOREPEAT;
+            if ((kd & Keys.Control) != 0) mods |= MOD_CONTROL;
+            if ((kd & Keys.Shift) != 0) mods |= MOD_SHIFT;
+            if ((kd & Keys.Alt) != 0) mods |= MOD_ALT;
+            RegisterHotKey(Handle, ID_NEXT, mods, (uint)(kd & Keys.KeyCode));
+        }
+        if (settings.DirectKeys)
+            for (int i = 1; i <= 6; i++)
+                RegisterHotKey(Handle, ID_IDX_BASE + i, MOD_CONTROL | MOD_NOREPEAT, (uint)Keys.F1 + (uint)(i - 1));
+        if (settings.CharKeys) for (int i = 0; i < 6; i++) if (settings.CharKey[i] != null && !string.IsNullOrEmpty(settings.CharName[i])) RegKey(ID_CHAR_BASE + i, settings.CharKey[i]);
+    }
+
+    void UnregisterGameHotkeys()
+    {
+        UnregisterHotKey(Handle, ID_NEXT); UnregisterHotKey(Handle, ID_CALIB); UnregisterHotKey(Handle, ID_PRET); UnregisterHotKey(Handle, ID_DETECT);
+        for (int i = 1; i <= 6; i++) UnregisterHotKey(Handle, ID_IDX_BASE + i);
+        for (int i = 0; i < 6; i++) UnregisterHotKey(Handle, ID_CHAR_BASE + i);
+    }
+
+    static bool IsBtn(Shortcut sc, int button) { return sc.IsMouse && sc.MouseButton == button; }
+
+    // Capture faite sur un fil a part, avec delai maximum : l'interface ne peut pas se bloquer.
+    static Bitmap CaptureSafe(IntPtr h)
+    {
+        Bitmap r = null;
+        Thread t = new Thread(delegate() { r = Vision.Capture(h, null); });
+        t.IsBackground = true; t.Start();
+        return t.Join(2500) ? r : null;
+    }
+
+    // Tourne sur son propre fil : la souris n'est jamais ralentie par l'interface.
+    IntPtr MouseHookProc(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        try
+        {
+            if (nCode >= 0)
+            {
+                int msg = wParam.ToInt32();
+                if (msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP)
+                {
+                    MSLLHOOKSTRUCT info = (MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(MSLLHOOKSTRUCT));
+                    int button = (int)((info.mouseData >> 16) & 0xFFFF);
+                    MethodInvoker act = null;
+                    if (IsBtn(settings.Next, button)) act = FocusNext;
+                    else if (IsBtn(settings.DetectKey, button)) act = ToggleDetect;
+                    else if (IsBtn(settings.CalibKey, button)) act = StartCalibration;
+                    else if (IsBtn(settings.PretKey, button)) act = LearnPret;
+                    else if (settings.CharKeys) { for (int ci = 0; ci < 6; ci++) if (settings.CharKey[ci] != null && !string.IsNullOrEmpty(settings.CharName[ci]) && IsBtn(settings.CharKey[ci], button)) { int cc = ci; act = delegate { FocusChar(cc); }; break; } }
+                    if (act != null && ShortcutsShouldBeActive())
+                    {
+                        if (msg == WM_XBUTTONDOWN) BeginInvoke(act);
+                        return (IntPtr)1;
+                    }
+                }
+            }
+        }
+        catch { }
+        return CallNextHookEx(mouseHook, nCode, wParam, lParam);
+    }
+
+    void HookThread()
+    {
+        mouseProc = MouseHookProc;
+        mouseHook = SetWindowsHookEx(WH_MOUSE_LL, mouseProc, GetModuleHandle(null), 0);
+        Application.Run();
+    }
+
+    static string GetTitle(IntPtr h)
+    {
+        StringBuilder sb = new StringBuilder(256);
+        GetWindowText(h, sb, sb.Capacity);
+        return sb.ToString();
+    }
+
+    static bool IsWakfu(IntPtr h)
+    {
+        if (h == IntPtr.Zero) return false;
+        if (GetTitle(h).IndexOf("WAKFU", StringComparison.Ordinal) < 0) return false;
+        uint pid;
+        GetWindowThreadProcessId(h, out pid);
+        try { using (Process p = Process.GetProcessById((int)pid)) return p.ProcessName.Equals("javaw", StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }
+    }
+
+    static List<IntPtr> GetWakfuWindows()
+    {
+        List<IntPtr> list = new List<IntPtr>();
+        EnumWindows(delegate (IntPtr h, IntPtr l)
+        {
+            if (IsWindowVisible(h) && IsWakfu(h)) list.Add(h);
+            return true;
+        }, IntPtr.Zero);
+        list.Sort(delegate (IntPtr a, IntPtr b) { return string.Compare(GetTitle(a), GetTitle(b), StringComparison.CurrentCulture); });
+        return list;
+    }
+
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    static void ActivateWindow(IntPtr h)
+    {
+        try
+        {
+            if (IsIconic(h)) ShowWindow(h, 9);
+            keybd_event(0x12, 0, 0, UIntPtr.Zero);
+            keybd_event(0x12, 0, 2, UIntPtr.Zero);
+            SetForegroundWindow(h);
+            BringWindowToTop(h);
+        }
+        catch { }
+    }
+
+    Calib FindCalib(List<Calib> list, string title)
+    {
+        foreach (Calib c in list) if (c.Title == title) return c;
+        return list.Count > 0 ? list[0] : null;
+    }
+
+    // Tourne en arriere-plan : regarde la zone calibree dans chaque fenetre Wakfu
+    // et met au premier plan celle dont la zone vient de passer a "c'est mon tour".
+    void DetectLoop()
+    {
+        Bitmap buf = null;
+        Dictionary<IntPtr, int> streak = new Dictionary<IntPtr, int>();
+        Dictionary<IntPtr, bool> matched = new Dictionary<IntPtr, bool>();
+        int tick = 0;
+        while (running)
+        {
+            Thread.Sleep(80);
+            try
+            {
+                List<Calib> calibs = settings.Calibs;
+                if (!settings.ScreenDetect || paused) { streak.Clear(); matched.Clear(); titles.Clear(); pendT = IntPtr.Zero; continue; }
+                if (settings.DetectMode != 1) TitleStep(); else { titles.Clear(); pendT = IntPtr.Zero; }
+                if (settings.DetectMode == 0 || calibs.Count == 0) { streak.Clear(); matched.Clear(); continue; }
+                tick++;
+                IntPtr fg = GetForegroundWindow();
+                StringBuilder log = settings.Debug ? new StringBuilder() : null;
+                bool switched = false, fgMatch = false; IntPtr cand = IntPtr.Zero;
+                foreach (IntPtr h in GetWakfuWindows())
+                {
+                    Bitmap b = Vision.Capture(h, buf);
+                    if (b == null) continue;
+                    if (b != buf) { if (buf != null) buf.Dispose(); buf = b; }
+                    string title = GetTitle(h);
+                    Calib c = FindCalib(calibs, title);
+                    Rectangle z = c.ZoneFor(b.Width, b.Height);
+                    if (z.Width < 2 || z.Height < 2) continue;
+                    byte[] sg = Vision.Signature(b, z); int d = Vision.Diff(sg, c.Sig); int dn = Vision.NormDiff(sg, c.Sig);
+                    int st; streak.TryGetValue(h, out st);
+                    bool pret = false; if (c.Not.Count > 0) { Rectangle pz = c.PretFor(b.Width, b.Height); byte[] sp = pz == z ? sg : (pz.Width > 1 && pz.Height > 1 ? Vision.Signature(b, pz) : null); if (sp != null) foreach (byte[] nb in c.Not) if (Vision.NormDiff(sp, nb) < dn) pret = true; } st = (!pret && (d <= settings.Threshold || dn <= 14)) ? st + 1 : 0;
+                    streak[h] = st;
+                    bool now = st >= 2, was;
+                    matched.TryGetValue(h, out was);
+                    matched[h] = now;
+                    if (log != null) log.Append(" [" + title + " #" + h + " ecart=" + d + "/" + dn + (pret ? " PRET" : "") + (now ? " TOUR" : "") + (h == fg ? " fg" : "") + "]");
+                    if (h == fg && st >= 1) fgMatch = true;
+                    if (now && !was && h != fg) cand = h;
+                }
+                // On ne bascule pas si la fenetre active affiche elle aussi "mon tour"
+                // (phase de placement : les deux fenetres ont le bouton allume).
+                if (cand != IntPtr.Zero)
+                {
+                    if (!fgMatch && (DateTime.UtcNow - lastSwitch).TotalMilliseconds > 700)
+                    {
+                        lastSwitch = DateTime.UtcNow;
+                        IntPtr target = cand;
+                        switched = true;
+                        if (log != null) log.Append(" => SWITCH");
+                        BeginInvoke(new MethodInvoker(delegate { ActivateWindow(target); }));
+                    }
+                    else matched[cand] = false;
+                }
+                if (log != null && (switched || tick % 12 == 0)) WriteLog(log.ToString());
+            }
+            catch { }
+        }
+    }
+
+    // Detection par le titre : quand un perso commence son tour, sa fenetre prend son nom.
+    // Si deux fenetres changent en meme temps (debut / fin de combat), on ne bascule pas.
+    Dictionary<IntPtr, string> titles = new Dictionary<IntPtr, string>();
+    IntPtr pendT = IntPtr.Zero; DateTime pendAt;
+    void TitleStep()
+    {
+        IntPtr fg = GetForegroundWindow();
+        List<IntPtr> wins = GetWakfuWindows();
+        int nb = 0; IntPtr cand = IntPtr.Zero;
+        foreach (IntPtr h in wins)
+        {
+            string t = GetTitle(h), old;
+            if (titles.TryGetValue(h, out old) && old != t)
+            {
+                nb++; if (h != fg) cand = h;
+                if (settings.Debug) WriteLog(" TITRE #" + h + " " + old + " -> " + t + (h == fg ? " fg" : ""));
+            }
+            titles[h] = t;
+        }
+        if (titles.Count > wins.Count)
+        {
+            List<IntPtr> dead = new List<IntPtr>();
+            foreach (IntPtr k in titles.Keys) if (!wins.Contains(k)) dead.Add(k);
+            foreach (IntPtr k in dead) titles.Remove(k);
+        }
+        if (pendT != IntPtr.Zero)
+        {
+            if (nb > 0) { pendT = IntPtr.Zero; if (settings.Debug) WriteLog(" TITRE annule (plusieurs changements)"); }
+            else if ((DateTime.UtcNow - pendAt).TotalMilliseconds >= 200)
+            {
+                IntPtr target = pendT; pendT = IntPtr.Zero;
+                if (target != fg && IsWakfu(target) && (DateTime.UtcNow - lastSwitch).TotalMilliseconds > 700)
+                {
+                    lastSwitch = DateTime.UtcNow;
+                    if (settings.Debug) WriteLog(" TITRE => SWITCH #" + target);
+                    BeginInvoke(new MethodInvoker(delegate { ActivateWindow(target); }));
+                }
+            }
+        }
+        else if (nb == 1 && cand != IntPtr.Zero) { pendT = cand; pendAt = DateTime.UtcNow; }
+    }
+
+    static void WriteLog(string line)
+    {
+        try
+        {
+            string p = Path.Combine(Settings.Dir, "detect.log");
+            if (File.Exists(p) && new FileInfo(p).Length > 300000) File.Delete(p);
+            File.AppendAllText(p, DateTime.Now.ToString("HH:mm:ss.f", CultureInfo.InvariantCulture) + line + Environment.NewLine);
+        }
+        catch { }
+    }
+
+    public void StartCalibration()
+    {
+        if (paused) return;
+        IntPtr h = IsWakfu(lastWakfu) ? lastWakfu : IntPtr.Zero;
+        if (h == IntPtr.Zero) { List<IntPtr> w = GetWakfuWindows(); if (w.Count > 0) h = w[0]; }
+        if (h == IntPtr.Zero) { tray.ShowBalloonTip(3000, "WakfuFocus", "Aucune fenêtre Wakfu trouvée.", ToolTipIcon.Warning); return; }
+        Bitmap shot = CaptureSafe(h);
+        if (shot == null) { tray.ShowBalloonTip(3000, "WakfuFocus", "Impossible de lire l'image de la fenêtre (réduite ?).", ToolTipIcon.Warning); return; }
+        string title = GetTitle(h);
+        paused = true;
+        UnregisterGameHotkeys(); hotkeysOn = false;
+        try
+        {
+            using (CalibForm f = new CalibForm(shot, title, appIcon))
+            {
+                if (f.ShowDialog() == DialogResult.OK)
+                {
+                    Rectangle zone = f.Zone;
+                    Calib c = new Calib();
+                    c.Title = title;
+                    c.X = zone.X; c.Y = zone.Y; c.W = zone.Width; c.H = zone.Height;
+                    c.CW = shot.Width; c.CH = shot.Height;
+                    c.Sig = Vision.Signature(shot, zone); SaveCrop(shot, zone, "tour.png");
+                    Calib old = FindCalib(settings.Calibs, title);
+                    if (old != null && old.Not.Count > 0)
+                    {
+                        // Le « Prêt » est garde tel quel, avec sa propre zone.
+                        c.Not = old.Not;
+                        if (old.POX > 0) { c.POX = old.POX; c.POY = old.POY; c.PW = old.PW; c.PH = old.PH; }
+                        else { c.POX = old.CW - old.X; c.POY = old.CH - old.Y; c.PW = old.W; c.PH = old.H; }
+                    }
+                    List<Calib> list = new List<Calib>();
+                    list.Add(c);
+                    
+                    settings.Calibs = list;
+                    settings.ScreenDetect = true;
+                    settings.Save();
+                    tray.ShowBalloonTip(3000, "WakfuFocus", "Détection du tour calibrée et activée.", ToolTipIcon.Info);
+                }
+            }
+        }
+        finally { shot.Dispose(); paused = false; UpdateTray(); }
+    }
+
+    // Enregistre l'aspect de la zone pendant le placement (bouton "Pret") :
+    // une fenetre qui ressemble plus a "Pret" qu'a "mon tour" ne declenche rien.
+    static void SaveCrop(Bitmap shot, Rectangle z, string name)
+    {
+        try
+        {
+            using (Bitmap b = shot.Clone(z, PixelFormat.Format24bppRgb))
+            {
+                b.Save(Path.Combine(Settings.Dir, name), ImageFormat.Png);
+                b.Save(Path.Combine(Settings.ExeDir, "WakfuFocus-" + name), ImageFormat.Png);
+            }
+        }
+        catch { }
+    }
+
+    // Cree WakfuFocus-partage.zip sur le Bureau : l'exe + le calibrage + les deux images.
+    public void MakeShare()
+    {
+        try
+        {
+            string desk = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            string zip = Path.Combine(desk, "WakfuFocus-partage.zip");
+            if (File.Exists(zip)) File.Delete(zip);
+            using (System.IO.Compression.ZipArchive z = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                foreach (string n in new string[] { Path.GetFileName(Application.ExecutablePath), "WakfuFocus-calibrage.txt", "WakfuFocus-tour.png", "WakfuFocus-pret.png" })
+                {
+                    string p = Path.Combine(Settings.ExeDir, n);
+                    if (File.Exists(p)) System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(z, p, "WakfuFocus/" + n);
+                }
+            }
+            tray.ShowBalloonTip(4000, "WakfuFocus", "WakfuFocus-partage.zip créé sur ton Bureau : envoie ce fichier.", ToolTipIcon.Info);
+        }
+        catch (Exception ex) { tray.ShowBalloonTip(4000, "WakfuFocus", "Impossible de créer le paquet : " + ex.Message, ToolTipIcon.Warning); }
+    }
+
+    public void LearnPret()
+    {
+        IntPtr h = IsWakfu(lastWakfu) ? lastWakfu : IntPtr.Zero;
+        if (h == IntPtr.Zero) { tray.ShowBalloonTip(3000, "WakfuFocus", "Aucune fenêtre Wakfu active.", ToolTipIcon.Warning); return; }
+        Calib c = FindCalib(settings.Calibs, GetTitle(h));
+        if (c == null) { tray.ShowBalloonTip(3000, "WakfuFocus", "Calibre d'abord la détection du tour (Ctrl+Alt+C).", ToolTipIcon.Warning); return; }
+        Bitmap shot = CaptureSafe(h);
+        if (shot == null) return;
+        try
+        {
+            Rectangle tz = c.ZoneFor(shot.Width, shot.Height);
+            int pox = shot.Width - tz.X, poy = shot.Height - tz.Y;
+            if (pox != c.POX || poy != c.POY || tz.Width != c.PW || tz.Height != c.PH) c.Not = new List<byte[]>();
+            c.POX = pox; c.POY = poy; c.PW = tz.Width; c.PH = tz.Height;
+            List<byte[]> n = new List<byte[]>(c.Not);
+            n.Add(Vision.Signature(shot, tz)); SaveCrop(shot, tz, "pret.png");
+            if (n.Count > 6) n.RemoveAt(0);
+            c.Not = n;
+            settings.Save();
+            UpdateTray(); tray.ShowBalloonTip(3000, "WakfuFocus", "État « Prêt » enregistré : plus de bascule pendant le placement.", ToolTipIcon.Info);
+        }
+        finally { shot.Dispose(); }
+    }
+
+    public void CycleMode() { settings.DetectMode = (settings.DetectMode + 1) % 3; settings.Save(); UpdateTray(); }
+
+    public void ToggleDetect()
+    {
+        if (settings.DetectMode == 1 && settings.Calibs.Count == 0) { StartCalibration(); return; }
+        settings.ScreenDetect = !settings.ScreenDetect;
+        tray.ShowBalloonTip(1500, "WakfuFocus", settings.ScreenDetect ? "Détection du tour ACTIVÉE" : "Détection du tour DÉSACTIVÉE (mode manuel)", ToolTipIcon.Info);
+        settings.Save();
+        UpdateTray();
+    }
+
+    void FocusNext()
+    {
+        List<IntPtr> wins = GetWakfuWindows();
+        if (wins.Count == 0) return;
+        int idx = wins.IndexOf(GetForegroundWindow());
+        ActivateWindow(wins[(idx + 1) % wins.Count]);
+    }
+
+    void FocusIndex(int n)
+    {
+        List<IntPtr> wins = GetWakfuWindows();
+        if (n <= wins.Count) ActivateWindow(wins[n - 1]);
+    }
+
+    void OpenSettings()
+    {
+        if (settingsForm == null || settingsForm.IsDisposed) settingsForm = new SettingsForm(settings, appIcon, this);
+        settingsForm.RefreshState();
+        settingsForm.Show();
+        if (settingsForm.WindowState == FormWindowState.Minimized) settingsForm.WindowState = FormWindowState.Normal;
+        settingsForm.Activate();
+    }
+
+    // Pendant qu'on choisit une touche dans les reglages, on libere les raccourcis.
+    public void SetCapture(bool on)
+    {
+        paused = on;
+        if (on) { UnregisterGameHotkeys(); hotkeysOn = false; }
+    }
+
+    public void AfterApply()
+    {
+        UnregisterGameHotkeys(); hotkeysOn = false;
+        UpdateTray();
+    }
+
+    void ToggleAuto()
+    {
+        settings.AutoFocus = !settings.AutoFocus;
+        settings.Save();
+        UpdateTray();
+        tray.ShowBalloonTip(2000, "WakfuFocus", "Auto-focus " + (settings.AutoFocus ? "activé" : "désactivé"), ToolTipIcon.Info);
+    }
+
+    void UpdateTray()
+    {
+        string t = "WakfuFocus - " + settings.Next + (settings.AutoFocus ? " - auto ON" : " - auto OFF");
+        tray.Text = t.Length > 63 ? t.Substring(0, 63) : t;
+        if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.RefreshState();
+        detectItem.Text = "Détection du tour : " + (settings.DetectMode == 1 && settings.Calibs.Count == 0 ? "à calibrer" : (settings.ScreenDetect ? "ON" : "OFF"));
+        toggleItem.Text = "Auto-focus : " + (settings.AutoFocus ? "ON" : "OFF") + "   (Ctrl+Alt+F)";
+    }
+
+    void Quit()
+    {
+        running = false; meter.Run = false; meter.Save();
+        timer.Stop();
+        if (mouseHook != IntPtr.Zero) UnhookWindowsHookEx(mouseHook);
+        DeregisterShellHookWindow(Handle);
+        tray.Visible = false;
+        Application.Exit();
+    }
+
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+
+    [STAThread]
+    public static void Main()
+    {
+        string[] av = Environment.GetCommandLineArgs();
+        if (av.Length >= 3 && av[1] == "--meter-replay") { string o = Path.Combine(Path.GetTempPath(), "wf_meter.txt"); try { File.WriteAllText(o, Meter.Replay(av[2], 6000)); } catch (Exception ex) { File.WriteAllText(o, ex.ToString()); } return; }
+        if (av.Length >= 3 && av[1] == "--render-help") { Application.EnableVisualStyles(); SetProcessDPIAware(); Form h = SettingsForm.BuildHelp(SystemIcons.Application, new Font("Segoe UI", 9.5f)); h.StartPosition = FormStartPosition.Manual; h.Location = new Point(-4000, -4000); h.Show(); Application.DoEvents(); using (Bitmap b = new Bitmap(h.Width, h.Height)) { h.DrawToBitmap(b, new Rectangle(0, 0, h.Width, h.Height)); b.Save(av[2]); } return; }
+        bool created;
+        using (Mutex mutex = new Mutex(true, "WakfuFocus_SingleInstance", out created))
+        {
+            if (!created)
+            {
+                MessageBox.Show("WakfuFocus tourne déjà (icône près de l'horloge).", "WakfuFocus");
+                return;
+            }
+            SetProcessDPIAware();
+            Application.EnableVisualStyles();
+            WakfuFocusApp app = new WakfuFocusApp();
+            IntPtr h = app.Handle; // cree la fenetre cachee sans l'afficher
+            GC.KeepAlive(h);
+            Application.Run();
+        }
+    }
+}
